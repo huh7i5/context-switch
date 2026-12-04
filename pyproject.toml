@@ -9,7 +9,39 @@ description = "Minimalist local-first desktop HUD and real-time session monitor 
 readme = "README.md"
 license = { file = "LICENSE" }
 requires-python = ">=3.10"
+authors = [{ name = "huh7i5" }]
+keywords = [
+  "ai-agents",
+  "developer-tools",
+  "productivity",
+  "desktop-hud",
+  "session-monitor",
+  "claude-code",
+  "codex",
+  "antigravity",
+  "local-first",
+]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Environment :: Console",
+  "Environment :: Web Environment",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: MIT License",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Software Development :: User Interfaces",
+]
 dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/huh7i5/context-switch"
+Repository = "https://github.com/huh7i5/context-switch"
+Issues = "https://github.com/huh7i5/context-switch/issues"
+Changelog = "https://github.com/huh7i5/context-switch/blob/main/CHANGELOG.md"
 
 [project.scripts]
 context-switch = "context_switch.__main__:main"

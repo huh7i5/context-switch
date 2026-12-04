@@ -1,0 +1,62 @@
+name: Bug Report
+description: Report a crash, incorrect agent status, or UI issue in ContextSwitch
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for reporting an issue. Please avoid pasting private source code, credentials, or sensitive conversation logs.
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating System
+      options:
+        - Windows 11 / 10
+        - macOS
+        - Linux
+    validations:
+      required: true
+  - type: input
+    id: python_version
+    attributes:
+      label: Python Version
+      placeholder: e.g. 3.12.4
+    validations:
+      required: true
+  - type: dropdown
+    id: source
+    attributes:
+      label: Affected Component / Agent Source
+      options:
+        - Antigravity
+        - Claude Code
+        - Codex CLI
+        - Local Git Repository
+        - Webhook / CLI notify
+        - Desktop Floating HUD
+        - Web Cockpit UI
+    validations:
+      required: true
+  - type: dropdown
+    id: launch_mode
+    attributes:
+      label: Launch Mode
+      options:
+        - python -m context_switch --open
+        - python -m context_switch --web-only --open
+        - python -m context_switch --demo --open
+        - start_context_switch.bat
+        - context-switch CLI
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe both the actual behavior and what you expected to see.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to Reproduce & Sanitized Logs
+      description: Share minimal reproduction steps and sanitized terminal output or sample JSONL lines.

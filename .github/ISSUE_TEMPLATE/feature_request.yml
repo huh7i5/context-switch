@@ -1,0 +1,36 @@
+name: Feature Request
+description: Suggest a new agent watcher, HUD enhancement, or workflow improvement
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: category
+    attributes:
+      label: Category
+      options:
+        - New Agent / Tool Watcher
+        - Desktop Floating HUD
+        - Web Cockpit UI
+        - Notifications & Reminders
+        - Packaging / CLI / Docs
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem Statement
+      description: What parallel development workflow gap or friction does this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Design or Sample Log Format
+      description: If requesting a new agent watcher, please share the local log directory convention and a sanitized sample entry.
+  - type: checkboxes
+    id: principles
+    attributes:
+      label: Project Principles
+      options:
+        - label: I understand ContextSwitch prioritizes zero external dependencies and 100% local read-only monitoring.
+          required: true

@@ -2,24 +2,59 @@
 
 Minimalist local-first desktop HUD and real-time session monitor for parallel AI coding contexts.
 
-Designed for developers juggling multiple AI agent threads and repositories at once. ContextSwitch monitors local session logs without external dependencies, highlights which conversations are actively running or waiting for your reply, and alerts you when background tasks finish or go stale.
+[![CI](https://github.com/huh7i5/context-switch/actions/workflows/ci.yml/badge.svg)](https://github.com/huh7i5/context-switch/actions/workflows/ci.yml)
+![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3b82f6?style=flat-square)
+![Dependencies: Zero](https://img.shields.io/badge/dependencies-zero-10b981?style=flat-square)
+[![License: MIT](https://img.shields.io/badge/license-MIT-f59e0b?style=flat-square)](LICENSE)
 
 English | [中文文档](README_ZH.md)
 
+Designed for developers juggling multiple AI agent threads and repositories at once. ContextSwitch monitors local session logs without external dependencies, surfaces which threads are `RUNNING` or `WAITING` for your review, alerts you when background runs finish or go overdue, and keeps lightweight handoff notes in one place.
+
+![ContextSwitch Web Cockpit](docs/assets/cockpit-demo.png)
+
+![ContextSwitch Floating HUD](docs/assets/hud-demo.png)
+
+## Why ContextSwitch?
+
+When running several AI coding agents in parallel across repositories, it is easy to lose track of which thread is still executing, which finished and needs a decision, or what your next check was before context-switching away.
+
+- **At-a-Glance Priority**: `ERROR`, pinned `WAITING`, `WAITING`, and `RUNNING` sessions rise to the top automatically.
+- **Zero Lock-In & Zero Dependencies**: Pure Python 3.10+ standard library (`ThreadingHTTPServer`, SSE, and `tkinter`) with `dependencies = []`.
+- **Safe Demo Mode**: Preview the full interface with sanitized mock data via `--demo` before pointing at real workspaces.
+
 ## Features
 
-- **Zero-Dependency Local Stack**: Pure Python 3.10+ standard library backend (`ThreadingHTTPServer` + SSE) and native `tkinter` floating HUD bar. No Electron, no Rust build, no `pip install` required.
 - **Automatic Multi-Agent Detection (Read-Only)**:
   - **Antigravity**: Incrementally tail-reads `~/.gemini/antigravity/brain/*/logs/transcript.jsonl` to track running tool steps (`update_focus`, commands) and completed replies awaiting review.
   - **Claude Code**: Tail-reads `~/.claude/projects/**/*.jsonl` for session titles, `tool_use` vs `end_turn` state, and session cost.
   - **Codex CLI**: Tail-reads `~/.codex/sessions/**/*.jsonl` for active tool calls and `task_complete` summaries.
   - **Local Git Repositories**: Watch any local folder for branch, dirty file count, and latest commit.
   - **Universal Webhook / CLI Notify**: Push live status from any custom script, CI hook, or agent via `POST /api/events` or `context-switch notify`.
-- **Always-On-Top Floating HUD**: Compact `372 x 34` px frameless status bar showing live `RUN` / `WAIT` counts and the top session needing attention.
-- **State Transition & Overdue Reminders**: Soft audio chime + OS toast notification when a `RUNNING` context turns `WAITING`, plus an overdue badge when a waiting item is unacknowledged past your configured timeout.
+- **Always-On-Top Floating HUD**: Compact `396 x 36` px frameless capsule status bar showing live `RUN` / `WAIT` counts and the top session needing attention, with native rounded corners on Windows 11 and right-click quick actions (`Acknowledge All Waiting`, `Toggle Sound`, `Toggle Always on Top`).
+- **Dual Dark & Light Appearance**: Obsidian frosted dark theme by default with one-click Light appearance switching persisted in the browser.
+- **State Transition & Overdue Reminders**: Soft audio chime + desktop/browser notification when a `RUNNING` context turns `WAITING` (without spawning background Windows notification subprocesses), plus an overdue badge when a waiting item remains unacknowledged past your configured timeout (default `15` minutes).
 - **1-Line Parking Notes & Handoff**: Leave a quick `NEXT` note on any context or copy a structured handoff summary for starting a fresh chat.
 
-## Quickstart
+### Live Workflow & Light Appearance
+
+![ContextSwitch Live Workflow Demo](docs/assets/demo-cockpit.gif)
+
+![ContextSwitch Light Appearance](docs/assets/cockpit-light-demo.png)
+
+## Supported Sources
+
+| Source | UI Tag | Detection Mechanism |
+| --- | --- | --- |
+| Antigravity | `AGY` | Read-only tail scan of `~/.gemini/antigravity/brain/*/logs/transcript.jsonl` |
+| Claude Code | `CLAUDE` | Read-only tail scan of `~/.claude/projects/**/*.jsonl` |
+| Codex CLI | `CODEX` | Read-only tail scan of `~/.codex/sessions/**/*.jsonl` |
+| Local Git Repo | `GIT` | Watched local folder branch, dirty file count, and latest commit |
+| Custom Hook / CLI | `HOOK` | `POST /api/events` or `python -m context_switch notify` |
+
+## Installation & Quickstart
+
+### Run Directly from Source
 
 ```bash
 git clone https://github.com/huh7i5/context-switch.git
@@ -29,7 +64,14 @@ cd context-switch
 python -m context_switch --open
 ```
 
-Other launch modes:
+### Install as a Local CLI Command
+
+```bash
+pip install git+https://github.com/huh7i5/context-switch.git
+context-switch --open
+```
+
+### Launch Modes
 
 ```bash
 # Headless Web Cockpit only (no desktop HUD)
@@ -37,6 +79,9 @@ python -m context_switch --web-only --open
 
 # Preview with sanitized mock data
 python -m context_switch --demo --open
+
+# Bind a custom local port (default: 4789)
+python -m context_switch --port 4890 --open
 ```
 
 On Windows, double-click `start_context_switch.bat` to launch directly.
@@ -66,12 +111,24 @@ Or `POST http://127.0.0.1:4789/api/events`:
 }
 ```
 
-## Privacy & Architecture
+Valid status values: `running`, `waiting`, `idle`, `error`.
+
+## Privacy, Architecture & Configuration
 
 - **100% Local**: Server binds strictly to `127.0.0.1`. No telemetry, no cloud sync, no LLM calls.
 - **Read-Only Transcript Scanning**: Watchers read only head/tail byte slices cached by `(mtime, size)`.
-- **User Metadata Isolation**: Pins, notes, custom titles, and acknowledgements are stored locally in `~/.context-switch/state.json`.
+- **User Metadata Isolation**: Pins, notes, custom titles, watched repositories, and acknowledgements are stored locally in `~/.context-switch/state.json`.
+- **Configurable Settings** (via the Web Cockpit `Prefs` panel or `~/.context-switch/state.json`):
+  - `sound` (default `true`): Audio chime on transitions.
+  - `toast` (default `true`): Native OS desktop notifications.
+  - `stale_minutes` (default `15`, range `1-240`): Overdue badge and reminder threshold.
+  - `show_subagents` (default `false`): Show or hide detected subagent threads.
+  - `poll_seconds` (default `2.0`, range `1.0-30.0`): Watcher polling interval.
+
+## Contributing & Changelog
+
+Contributions, new watcher proposals, and bug reports are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for development setup, test commands, and watcher conventions, and [CHANGELOG.md](CHANGELOG.md) for release history.
 
 ## License
 
-MIT
+[MIT](LICENSE)

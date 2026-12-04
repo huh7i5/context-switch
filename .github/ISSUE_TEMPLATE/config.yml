@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Documentation (English / 中文文档)
+    url: https://github.com/huh7i5/context-switch#readme
+    about: Review quickstart, launch modes, and webhook instructions before opening an issue.
