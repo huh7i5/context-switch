@@ -52,6 +52,7 @@ class ContextEngine:
         self._webhooks: dict[str, SessionSnapshot] = {}
         self._prev_status: dict[str, str] = {}
         self._overdue_notified: dict[str, float] = {}
+        self._demo_anchor_now: float | None = None
         self._seeded = False
         self._latest_payload: dict[str, Any] = {
             "sessions": [],
@@ -171,7 +172,9 @@ class ContextEngine:
         stale_sec = max(60, int(settings.get("stale_minutes", 15)) * 60)
 
         if self.demo_mode:
-            raw_list = get_demo_sessions(now=now)
+            if self._demo_anchor_now is None:
+                self._demo_anchor_now = now
+            raw_list = get_demo_sessions(now=self._demo_anchor_now)
         else:
             raw_list = []
             raw_list.extend(self.antigravity.scan(pinned_ids=pinned_set, now=now))

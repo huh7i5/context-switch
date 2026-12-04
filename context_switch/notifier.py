@@ -8,12 +8,6 @@ import subprocess
 import sys
 import threading
 
-_CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-
-
-def _ps_escape(text: str) -> str:
-    return text.replace("'", "''").replace("\r", " ").replace("\n", " ")
-
 
 class Notifier:
     """Dispatches non-blocking audio chimes and OS notifications."""
@@ -49,24 +43,10 @@ class Notifier:
         clean_msg = " ".join(message.split())[:180]
         try:
             if self._system == "Windows":
-                ps_script = (
-                    "Add-Type -AssemblyName System.Windows.Forms; "
-                    "$n = New-Object System.Windows.Forms.NotifyIcon; "
-                    "$n.Icon = [System.Drawing.SystemIcons]::Information; "
-                    f"$n.BalloonTipTitle = '{_ps_escape(clean_title)}'; "
-                    f"$n.BalloonTipText = '{_ps_escape(clean_msg)}'; "
-                    "$n.Visible = $true; "
-                    "$n.ShowBalloonTip(4000); "
-                    "Start-Sleep -Milliseconds 4200; "
-                    "$n.Dispose()"
-                )
-                subprocess.run(
-                    ["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command", ps_script],
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                    timeout=8,
-                    creationflags=_CREATE_NO_WINDOW,
-                )
+                # Windows notifications are delivered in-browser via SSE alerts and
+                # in-process winsound.MessageBeep to avoid spawning hidden PowerShell
+                # processes that trigger antivirus/HIPS alerts.
+                return
             elif self._system == "Darwin":
                 esc_t = clean_title.replace('"', '\\"')
                 esc_m = clean_msg.replace('"', '\\"')

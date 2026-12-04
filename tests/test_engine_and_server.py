@@ -6,9 +6,11 @@ import time
 import unittest
 import urllib.request
 from pathlib import Path
+from unittest import mock
 
 from context_switch.engine import ContextEngine
 from context_switch.models import STATUS_IDLE, STATUS_RUNNING, STATUS_WAITING
+from context_switch.notifier import Notifier
 from context_switch.server import create_server
 from context_switch.store import StateStore
 from context_switch.watchers.antigravity import AntigravityWatcher
@@ -125,6 +127,33 @@ class EngineAndServerTests(unittest.TestCase):
             finally:
                 srv.shutdown()
                 srv.server_close()
+
+    def test_demo_ack_persists_across_polls(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            store = StateStore(Path(tmp) / "state.json")
+            notifier = RecordingNotifier()
+            engine = ContextEngine(store=store, notifier=notifier, demo_mode=True)
+            t0 = 10000.0
+            snap1 = engine.poll_once(now=t0, allow_alerts=False)
+            self.assertEqual(snap1["counts"]["waiting"], 2)
+
+            pairs = [
+                (s["id"], float(s["updated_at"]))
+                for s in snap1["sessions"]
+                if s["status"] == STATUS_WAITING
+            ]
+            store.ack_many(pairs)
+
+            snap2 = engine.poll_once(now=t0 + 10.0, allow_alerts=False)
+            self.assertEqual(snap2["counts"]["waiting"], 0)
+            self.assertEqual(snap2["counts"]["overdue"], 0)
+
+    def test_windows_toast_does_not_spawn_subprocess(self) -> None:
+        n = Notifier(enabled=True)
+        n._system = "Windows"
+        with mock.patch("context_switch.notifier.subprocess.run") as mock_run:
+            n._send_toast("Test Title", "Test Body")
+        mock_run.assert_not_called()
 
     def test_zero_emojis_in_ui_and_docs(self) -> None:
         root = Path(__file__).resolve().parent.parent
