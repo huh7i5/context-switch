@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ContextSwitch</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <div class="shell">
+    <header class="topbar">
+      <div class="brand-group">
+        <span class="brand-title">ContextSwitch</span>
+        <div class="summary-pills">
+          <span id="pill-running" class="pill pill-run">RUN 0</span>
+          <span id="pill-waiting" class="pill pill-wait">WAIT 0</span>
+          <span id="pill-idle" class="pill pill-idle">IDLE 0</span>
+        </div>
+      </div>
+
+      <div class="controls-group">
+        <div class="filter-tabs" role="tablist">
+          <button class="ftab active" data-filter="all">All</button>
+          <button class="ftab" data-filter="waiting">Waiting</button>
+          <button class="ftab" data-filter="running">Running</button>
+          <button class="ftab" data-filter="pinned">Pinned</button>
+        </div>
+
+        <select id="source-filter" class="select-sm" aria-label="Filter by source">
+          <option value="all">All Sources</option>
+          <option value="antigravity">Antigravity</option>
+          <option value="claude">Claude</option>
+          <option value="codex">Codex</option>
+          <option value="git">Git</option>
+          <option value="webhook">Hook</option>
+        </select>
+
+        <button id="btn-ack-all" class="btn-sm">Ack All</button>
+        <button id="btn-add-repo" class="btn-sm">+ Repo</button>
+        <button id="btn-sound" class="btn-sm">Sound: ON</button>
+        <button id="btn-settings" class="btn-sm">Prefs</button>
+      </div>
+    </header>
+
+    <div id="settings-bar" class="settings-bar hidden">
+      <label class="pref-item">
+        <span>Stale reminder (min)</span>
+        <input id="pref-stale" type="number" min="1" max="240" value="15" />
+      </label>
+      <label class="pref-item">
+        <input id="pref-toast" type="checkbox" checked />
+        <span>OS Toast</span>
+      </label>
+      <label class="pref-item">
+        <input id="pref-subagents" type="checkbox" />
+        <span>Show Subagents</span>
+      </label>
+      <label class="pref-item">
+        <input id="pref-hidden" type="checkbox" />
+        <span>Show Hidden</span>
+      </label>
+      <div id="repo-chips" class="repo-chips"></div>
+    </div>
+
+    <div id="repo-bar" class="repo-bar hidden">
+      <input id="repo-path-input" type="text" placeholder="Local git folder path (e.g. D:\my-project)" />
+      <button id="btn-repo-save" class="btn-sm btn-primary">Watch</button>
+      <button id="btn-repo-cancel" class="btn-sm">Cancel</button>
+    </div>
+
+    <div id="toast-banner" class="toast-banner hidden"></div>
+
+    <main id="session-list" class="session-list"></main>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

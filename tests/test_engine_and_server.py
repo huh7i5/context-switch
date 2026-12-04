@@ -1,0 +1,148 @@
+import json
+import re
+import tempfile
+import threading
+import time
+import unittest
+import urllib.request
+from pathlib import Path
+
+from context_switch.engine import ContextEngine
+from context_switch.models import STATUS_IDLE, STATUS_RUNNING, STATUS_WAITING
+from context_switch.server import create_server
+from context_switch.store import StateStore
+from context_switch.watchers.antigravity import AntigravityWatcher
+from context_switch.watchers.claude_code import ClaudeCodeWatcher
+from context_switch.watchers.codex import CodexWatcher
+
+EMOJI_RE = re.compile(r"[\U0001F300-\U0001FAFF\u2600-\u27BF]")
+
+
+class RecordingNotifier:
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, str, bool, bool]] = []
+
+    def notify(self, title: str, message: str, sound: bool = True, toast: bool = True) -> None:
+        self.calls.append((title, message, sound, toast))
+
+
+class EngineAndServerTests(unittest.TestCase):
+    def _build_empty_engine(self, tmpdir: Path) -> tuple[ContextEngine, RecordingNotifier]:
+        store = StateStore(tmpdir / "state.json")
+        notifier = RecordingNotifier()
+        engine = ContextEngine(
+            store=store,
+            notifier=notifier,
+            antigravity_watcher=AntigravityWatcher(root=tmpdir / "agy_empty"),
+            claude_watcher=ClaudeCodeWatcher(root=tmpdir / "claude_empty"),
+            codex_watcher=CodexWatcher(root=tmpdir / "codex_empty"),
+        )
+        return engine, notifier
+
+    def test_transition_ack_and_overdue_logic(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            engine, notifier = self._build_empty_engine(Path(tmp))
+            t0 = 10000.0
+            engine.poll_once(now=t0, allow_alerts=False)
+
+            # Webhook enters RUNNING
+            engine.ingest_webhook(
+                {"id": "job1", "title": "Build API", "status": STATUS_RUNNING, "progress": "Compiling"},
+                now=t0 + 1,
+            )
+            self.assertEqual(len(notifier.calls), 0)
+
+            # Webhook transitions RUNNING -> WAITING: triggers 1 alert
+            snap = engine.ingest_webhook(
+                {"id": "job1", "title": "Build API", "status": STATUS_WAITING, "progress": "Ready"},
+                now=t0 + 10,
+            )
+            self.assertEqual(len(notifier.calls), 1)
+            self.assertEqual(snap["counts"]["waiting"], 1)
+
+            # Acknowledge downgrades waiting -> idle
+            engine.store.ack("webhook:job1", t0 + 10)
+            snap_acked = engine.poll_once(now=t0 + 11, allow_alerts=False)
+            self.assertEqual(snap_acked["counts"]["waiting"], 0)
+            self.assertEqual(snap_acked["sessions"][0]["status"], STATUS_IDLE)
+
+            # New waiting event after ack becomes waiting again and triggers overdue after 15m
+            engine.ingest_webhook(
+                {"id": "job1", "title": "Build API", "status": STATUS_WAITING, "progress": "Second prompt"},
+                now=t0 + 20,
+            )
+            snap_overdue = engine.poll_once(now=t0 + 20 + 16 * 60, allow_alerts=True)
+            self.assertTrue(snap_overdue["sessions"][0]["overdue"])
+            self.assertEqual(snap_overdue["counts"]["overdue"], 1)
+
+    def test_http_api_and_note_pin_handoff(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            engine, _ = self._build_empty_engine(Path(tmp))
+            engine.poll_once(now=time.time(), allow_alerts=False)
+            srv = create_server(engine, host="127.0.0.1", port=0)
+            port = srv.server_address[1]
+            t = threading.Thread(target=srv.serve_forever, daemon=True)
+            t.start()
+
+            try:
+                base = f"http://127.0.0.1:{port}"
+                # Push webhook
+                req = urllib.request.Request(
+                    f"{base}/api/events",
+                    data=json.dumps({"id": "t1", "title": "Task One", "status": "waiting", "progress": "Done"}).encode(),
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(req, timeout=3) as r:
+                    self.assertEqual(r.status, 200)
+
+                # Set note
+                req_note = urllib.request.Request(
+                    f"{base}/api/sessions/webhook%3At1/note",
+                    data=json.dumps({"note": "Check edge cases next"}).encode(),
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(req_note, timeout=3) as r:
+                    data = json.loads(r.read().decode())
+                    self.assertEqual(data["note"], "Check edge cases next")
+
+                # Handoff summary
+                req_ho = urllib.request.Request(
+                    f"{base}/api/sessions/webhook%3At1/handoff",
+                    data=b"{}",
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(req_ho, timeout=3) as r:
+                    ho = json.loads(r.read().decode())
+                    self.assertIn("Check edge cases next", ho["handoff"])
+
+                # Index HTML renders cleanly
+                with urllib.request.urlopen(f"{base}/", timeout=3) as r:
+                    html = r.read().decode("utf-8")
+                    self.assertIn("ContextSwitch", html)
+            finally:
+                srv.shutdown()
+                srv.server_close()
+
+    def test_zero_emojis_in_ui_and_docs(self) -> None:
+        root = Path(__file__).resolve().parent.parent
+        files = [
+            root / "context_switch" / "hud.py",
+            root / "context_switch" / "notifier.py",
+            root / "context_switch" / "web" / "index.html",
+            root / "context_switch" / "web" / "style.css",
+            root / "context_switch" / "web" / "app.js",
+            root / "README.md",
+            root / "README_ZH.md",
+        ]
+        for f in files:
+            content = f.read_text(encoding="utf-8")
+            match = EMOJI_RE.search(content)
+            if match is not None:
+                self.fail(f"Unexpected emoji {match.group(0)!r} found in {f.name}")
+
+
+if __name__ == "__main__":
+    unittest.main()

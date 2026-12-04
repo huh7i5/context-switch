@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "context-switch"
+version = "0.1.0"
+description = "Minimalist local-first desktop HUD and real-time session monitor for parallel AI coding contexts."
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.10"
+dependencies = []
+
+[project.scripts]
+context-switch = "context_switch.__main__:main"
+
+[tool.setuptools.packages.find]
+include = ["context_switch*"]
+
+[tool.setuptools.package-data]
+context_switch = ["web/*"]
