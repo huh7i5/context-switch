@@ -9,6 +9,7 @@ from context_switch.models import STATUS_IDLE, STATUS_RUNNING, STATUS_WAITING, c
 from context_switch.watchers.antigravity import AntigravityWatcher
 from context_switch.watchers.claude_code import ClaudeCodeWatcher
 from context_switch.watchers.codex import CodexWatcher
+from context_switch.watchers.utils import is_dir_cache_fresh
 
 
 class WatcherTests(unittest.TestCase):
@@ -167,6 +168,49 @@ class WatcherTests(unittest.TestCase):
 
             items3 = {s.id: s for s in watcher.scan(now=now)}
             self.assertEqual(items3["codex:rollout-2026-12-04-nocwd"].title, "Audit authentication middleware")
+
+    def test_dir_cache_hot_dir_and_antigravity_pending_transcript(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            dp = Path(tmp) / "hotdir"
+            dp.mkdir()
+            wall_now = time.time()
+            # Recently modified directory must never fast-skip even if st_mtime_ns matches
+            hot_ns = os.stat(dp).st_mtime_ns
+            self.assertFalse(
+                is_dir_cache_fresh({dp: hot_ns}, time.monotonic(), ttl_seconds=10.0, hot_seconds=5.0, wall_now=wall_now)
+            )
+
+            # Old unchanged directory fast-skips until TTL expires
+            old_ts = wall_now - 3600.0
+            os.utime(dp, (old_ts, old_ts))
+            old_ns = os.stat(dp).st_mtime_ns
+            mono_now = time.monotonic()
+            self.assertTrue(
+                is_dir_cache_fresh({dp: old_ns}, mono_now, ttl_seconds=10.0, hot_seconds=5.0, wall_now=wall_now)
+            )
+            self.assertFalse(
+                is_dir_cache_fresh({dp: old_ns}, mono_now - 11.0, ttl_seconds=10.0, hot_seconds=5.0, wall_now=wall_now)
+            )
+
+            # AntigravityWatcher promotes pending directory once transcript.jsonl appears
+            root = Path(tmp) / "agy"
+            conv = root / "44444444-aaaa-bbbb-cccc-444444444444"
+            log_dir = conv / ".system_generated" / "logs"
+            log_dir.mkdir(parents=True)
+            watcher = AntigravityWatcher(root=root)
+            self.assertEqual(watcher.scan(now=wall_now), [])
+            # Simulate aged root so fast-path pending check is exercised directly
+            watcher._dir_mtimes = {root: os.stat(root).st_mtime_ns}
+            watcher._last_walk_mono = time.monotonic()
+
+            log_file = log_dir / "transcript.jsonl"
+            log_file.write_text(
+                json.dumps({"step_index": 0, "source": "USER_EXPLICIT", "type": "USER_INPUT", "content": "Late transcript"}),
+                encoding="utf-8",
+            )
+            found = watcher.scan(now=time.time())
+            self.assertEqual(len(found), 1)
+            self.assertEqual(found[0].id, "antigravity:44444444-aaaa-bbbb-cccc-444444444444")
 
 
 if __name__ == "__main__":

@@ -6,6 +6,7 @@ import json
 import os
 import platform
 import queue
+import socketserver
 import subprocess
 import sys
 from http import HTTPStatus
@@ -60,6 +61,9 @@ def create_server(engine: ContextEngine, host: str = "127.0.0.1", port: int = 47
 
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
+
+        def address_string(self) -> str:
+            return str(self.client_address[0])
 
         def log_message(self, format: str, *args: Any) -> None:
             return
@@ -277,5 +281,12 @@ def create_server(engine: ContextEngine, host: str = "127.0.0.1", port: int = 47
     class ReusableServer(ThreadingHTTPServer):
         allow_reuse_address = True
         daemon_threads = True
+
+        def server_bind(self) -> None:
+            # Skip HTTPServer's socket.getfqdn(host), which can block ~30s on macOS runners.
+            socketserver.TCPServer.server_bind(self)
+            server_host, server_port = self.server_address[:2]
+            self.server_name = str(server_host or host or "127.0.0.1")
+            self.server_port = server_port
 
     return ReusableServer((host, port), Handler)

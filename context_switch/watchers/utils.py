@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import time
 from pathlib import Path
 from typing import Any
 
@@ -59,3 +60,28 @@ def parse_json_lines(lines: list[str]) -> list[dict[str, Any]]:
         except json.JSONDecodeError:
             continue
     return out
+
+
+def is_dir_cache_fresh(
+    dir_mtimes: dict[Path, int],
+    last_walk_mono: float,
+    ttl_seconds: float = 10.0,
+    hot_seconds: float = 5.0,
+    wall_now: float | None = None,
+) -> bool:
+    """Return True when cached directory mtimes match and no hot or expired dir needs a rewalk."""
+    if not dir_mtimes:
+        return False
+    if (time.monotonic() - last_walk_mono) >= ttl_seconds:
+        return False
+    current_wall = time.time() if wall_now is None else wall_now
+    for directory, prev_ns in dir_mtimes.items():
+        # Do not skip recently modified directories so same-tick file writes are never missed.
+        if abs(current_wall - (prev_ns / 1_000_000_000.0)) < hot_seconds:
+            return False
+        try:
+            if os.stat(directory).st_mtime_ns != prev_ns:
+                return False
+        except OSError:
+            return False
+    return True

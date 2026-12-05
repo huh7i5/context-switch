@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.3.3] - 2026-12-05
+
+### Fixed
+- Overrode `server_bind()` in `ReusableServer` (`context_switch/server.py`) to skip `HTTPServer`'s blocking `socket.getfqdn()` reverse DNS lookup, eliminating ~35s macOS startup stalls and flaky CI smoke-check timeouts.
+- Fixed watcher directory-mtime fast-skip (`is_dir_cache_fresh` in `context_switch/watchers/utils.py`) to bypass caching on recently modified directories (<5s), refresh periodically every 10s, and promote pending Antigravity conversation directories as soon as `transcript.jsonl` appears, preventing same-tick NTFS/VM cache misses.
+
 ## [0.3.2] - 2026-12-05
 
 ### Changed

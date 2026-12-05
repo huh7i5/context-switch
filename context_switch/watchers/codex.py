@@ -14,7 +14,7 @@ from ..models import (
     SessionSnapshot,
     clean_one_line,
 )
-from .utils import parse_json_lines, read_head_and_tail_lines
+from .utils import is_dir_cache_fresh, parse_json_lines, read_head_and_tail_lines
 
 
 def default_codex_root() -> Path:
@@ -43,17 +43,12 @@ class CodexWatcher:
         self._cache: dict[str, tuple[float, int, SessionSnapshot]] = {}
         self._dir_mtimes: dict[Path, int] = {}
         self._known_files: list[Path] = []
+        self._last_walk_mono: float = 0.0
 
     def _dirs_unchanged(self) -> bool:
-        if not self._dir_mtimes or not self._known_files:
+        if not self._known_files:
             return False
-        for d, prev_ns in self._dir_mtimes.items():
-            try:
-                if os.stat(d).st_mtime_ns != prev_ns:
-                    return False
-            except OSError:
-                return False
-        return True
+        return is_dir_cache_fresh(self._dir_mtimes, self._last_walk_mono)
 
     def scan(
         self,
@@ -98,6 +93,7 @@ class CodexWatcher:
                 return []
             self._dir_mtimes = dir_mtimes
             self._known_files = known
+            self._last_walk_mono = time.monotonic()
 
         candidates.sort(key=lambda x: x[0], reverse=True)
         selected: list[tuple[float, int, Path]] = []

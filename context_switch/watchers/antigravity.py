@@ -15,7 +15,7 @@ from ..models import (
     SessionSnapshot,
     clean_one_line,
 )
-from .utils import parse_json_lines, read_head_and_tail_lines
+from .utils import is_dir_cache_fresh, parse_json_lines, read_head_and_tail_lines
 
 ACTIVE_TOOL_STATUSES = {"RUNNING", "IN_PROGRESS", "PENDING", "STREAMING"}
 ASK_TOOLS = {"ask_question", "exit_plan_mode"}
@@ -65,8 +65,10 @@ class AntigravityWatcher:
         self.root = Path(root) if root else default_antigravity_root()
         self.max_scan = max_scan
         self._cache: dict[str, tuple[float, int, SessionSnapshot]] = {}
-        self._last_root_mtime_ns: int | None = None
+        self._dir_mtimes: dict[Path, int] = {}
         self._known_paths: list[tuple[str, Path, Path]] = []
+        self._pending_paths: list[tuple[str, Path, Path]] = []
+        self._last_walk_mono: float = 0.0
 
     def scan(
         self,
@@ -80,21 +82,29 @@ class AntigravityWatcher:
         pinned_ids = pinned_ids or set()
         candidates: list[tuple[float, int, str, Path, Path]] = []
 
-        try:
-            root_mtime_ns = os.stat(self.root).st_mtime_ns
-        except OSError:
-            return []
-
-        if self._last_root_mtime_ns == root_mtime_ns and self._known_paths:
+        if self._known_paths and is_dir_cache_fresh(self._dir_mtimes, self._last_walk_mono):
             for conv_id, conv_dir, log_path in self._known_paths:
                 try:
                     st = os.stat(log_path)
                 except OSError:
                     continue
                 candidates.append((st.st_mtime, st.st_size, conv_id, conv_dir, log_path))
+            if self._pending_paths:
+                still_pending: list[tuple[str, Path, Path]] = []
+                for conv_id, conv_dir, log_path in self._pending_paths:
+                    try:
+                        st = os.stat(log_path)
+                    except OSError:
+                        still_pending.append((conv_id, conv_dir, log_path))
+                        continue
+                    self._known_paths.append((conv_id, conv_dir, log_path))
+                    candidates.append((st.st_mtime, st.st_size, conv_id, conv_dir, log_path))
+                self._pending_paths = still_pending
         else:
             known: list[tuple[str, Path, Path]] = []
+            pending: list[tuple[str, Path, Path]] = []
             try:
+                root_mtime_ns = os.stat(self.root).st_mtime_ns
                 with os.scandir(self.root) as it:
                     for entry in it:
                         if not entry.is_dir(follow_symlinks=False):
@@ -105,13 +115,16 @@ class AntigravityWatcher:
                         try:
                             st = os.stat(log_path)
                         except OSError:
+                            pending.append((conv_id, conv_dir, log_path))
                             continue
                         known.append((conv_id, conv_dir, log_path))
                         candidates.append((st.st_mtime, st.st_size, conv_id, conv_dir, log_path))
             except OSError:
                 return []
             self._known_paths = known
-            self._last_root_mtime_ns = root_mtime_ns
+            self._pending_paths = pending
+            self._dir_mtimes = {self.root: root_mtime_ns}
+            self._last_walk_mono = time.monotonic()
 
         candidates.sort(key=lambda x: x[0], reverse=True)
         selected: list[tuple[float, int, str, Path, Path]] = []

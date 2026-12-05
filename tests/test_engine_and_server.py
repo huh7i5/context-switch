@@ -249,6 +249,17 @@ class EngineAndServerTests(unittest.TestCase):
             if match is not None:
                 self.fail(f"Unexpected emoji {match.group(0)!r} found in {f.name}")
 
+    def test_create_server_skips_reverse_dns_getfqdn(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            engine, _ = self._build_empty_engine(Path(tmp))
+            with mock.patch("socket.getfqdn", side_effect=AssertionError("getfqdn should not be called")):
+                srv = create_server(engine, host="127.0.0.1", port=0)
+                try:
+                    self.assertEqual(srv.server_name, "127.0.0.1")
+                    self.assertGreater(srv.server_port, 0)
+                finally:
+                    srv.server_close()
+
 
 if __name__ == "__main__":
     unittest.main()
