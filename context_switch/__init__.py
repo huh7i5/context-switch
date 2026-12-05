@@ -1,3 +1,3 @@
 """ContextSwitch: real-time session monitor for parallel AI coding contexts."""
 
-__version__ = "0.3.1"
+__version__ = "0.3.2"

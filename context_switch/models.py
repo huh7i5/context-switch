@@ -19,6 +19,8 @@ _BOILERPLATE_BLOCKS = re.compile(
     re.DOTALL | re.IGNORECASE,
 )
 _XML_TAG_RE = re.compile(r"</?[A-Za-z_][A-Za-z0-9_:-]*[^>]*>")
+_MD_LINK_RE = re.compile(r"\[([^\]]+)\]\((?:https?|file)://[^)]+\)")
+_FILE_URL_RE = re.compile(r"file:///[^\s<>)\]]+", re.IGNORECASE)
 _MD_PREFIX_RE = re.compile(r"^\s*(?:#{1,6}\s+|[-*+]\s+|\d+\.\s+|>\s+)")
 
 
@@ -27,11 +29,13 @@ def clean_one_line(text: str | None, max_len: int = 100) -> str:
     if not text:
         return ""
     cleaned = _BOILERPLATE_BLOCKS.sub(" ", text)
+    cleaned = _MD_LINK_RE.sub(r"\1", cleaned)
+    cleaned = _FILE_URL_RE.sub(" ", cleaned)
     cleaned = _XML_TAG_RE.sub(" ", cleaned)
     lines: list[str] = []
     for raw in cleaned.splitlines():
         stripped = _MD_PREFIX_RE.sub("", raw).strip()
-        stripped = stripped.replace("`", "").replace("**", "")
+        stripped = stripped.replace("`", "").replace("**", "").replace("__", "")
         if stripped:
             lines.append(stripped)
             if sum(len(x) for x in lines) > max_len * 2:

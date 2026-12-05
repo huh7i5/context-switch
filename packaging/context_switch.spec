@@ -23,7 +23,21 @@ a = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=[],
+    excludes=[
+        "unittest",
+        "doctest",
+        "pydoc",
+        "sqlite3",
+        "xmlrpc",
+        "ftplib",
+        "imaplib",
+        "poplib",
+        "smtplib",
+        "telnetlib",
+        "turtle",
+        "turtledemo",
+        "test",
+    ],
     noarchive=False,
 )
 

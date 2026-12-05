@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-05
+
+### Changed
+- Redesigned expanded desktop widget cards onto single `Canvas` rounded containers (`12px` radius cards, true pill badges/buttons, cleaner Title -> Summary -> Meta/Actions hierarchy) and enabled per-monitor Windows DPI awareness in `FloatingHud`.
+- Upgraded `clean_one_line` to unwrap Markdown links `[label](url)` and strip `file:///` URLs for cleaner summaries; `CodexWatcher` now falls back to the first user message when `cwd` is absent.
+- Optimized memory and CPU usage: added `ContextEngine.snapshot_version` + zero-copy `get_snapshot(copy_data=False)` fast path, directory-mtime fast-skip and bounded caches in watchers, default 20-card render cap with `Show more`, card teardown + `gc.collect()` on collapse, and PyInstaller stdlib module excludes.
+
 ## [0.3.1] - 2026-12-05
 
 ### Changed

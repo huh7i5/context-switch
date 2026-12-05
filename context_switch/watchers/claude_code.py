@@ -58,6 +58,19 @@ class ClaudeCodeWatcher:
         self.root = Path(root) if root else default_claude_root()
         self.max_scan = max_scan
         self._cache: dict[str, tuple[float, int, SessionSnapshot]] = {}
+        self._dir_mtimes: dict[Path, int] = {}
+        self._known_files: list[tuple[str, Path]] = []
+
+    def _dirs_unchanged(self) -> bool:
+        if not self._dir_mtimes or not self._known_files:
+            return False
+        for d, prev_ns in self._dir_mtimes.items():
+            try:
+                if os.stat(d).st_mtime_ns != prev_ns:
+                    return False
+            except OSError:
+                return False
+        return True
 
     def scan(
         self,
@@ -71,20 +84,38 @@ class ClaudeCodeWatcher:
         pinned_ids = pinned_ids or set()
         candidates: list[tuple[float, int, str, Path]] = []
 
-        try:
-            for dirpath, _, filenames in os.walk(self.root):
-                proj_dir = Path(dirpath).name
-                for fn in filenames:
-                    if not fn.endswith(".jsonl"):
-                        continue
-                    fpath = Path(dirpath) / fn
+        if self._dirs_unchanged():
+            for proj_dir, fpath in self._known_files:
+                try:
+                    st = os.stat(fpath)
+                except OSError:
+                    continue
+                candidates.append((st.st_mtime, st.st_size, proj_dir, fpath))
+        else:
+            dir_mtimes: dict[Path, int] = {}
+            known: list[tuple[str, Path]] = []
+            try:
+                for dirpath, _, filenames in os.walk(self.root):
+                    dp = Path(dirpath)
                     try:
-                        st = os.stat(fpath)
+                        dir_mtimes[dp] = os.stat(dp).st_mtime_ns
                     except OSError:
-                        continue
-                    candidates.append((st.st_mtime, st.st_size, proj_dir, fpath))
-        except OSError:
-            return []
+                        pass
+                    proj_dir = dp.name
+                    for fn in filenames:
+                        if not fn.endswith(".jsonl"):
+                            continue
+                        fpath = dp / fn
+                        try:
+                            st = os.stat(fpath)
+                        except OSError:
+                            continue
+                        known.append((proj_dir, fpath))
+                        candidates.append((st.st_mtime, st.st_size, proj_dir, fpath))
+            except OSError:
+                return []
+            self._dir_mtimes = dir_mtimes
+            self._known_files = known
 
         candidates.sort(key=lambda x: x[0], reverse=True)
         selected: list[tuple[float, int, str, Path]] = []
@@ -110,6 +141,9 @@ class ClaudeCodeWatcher:
                 self._cache[sid] = (mtime, size, snap)
                 snap = self._refresh_time_status(snap, now)
             results.append(snap)
+        if len(self._cache) > self.max_scan * 2:
+            active_sids = {f"claude:{item[3].stem}" for item in selected}
+            self._cache = {k: v for k, v in self._cache.items() if k in active_sids}
         return results
 
     def _refresh_time_status(self, snap: SessionSnapshot, now: float) -> SessionSnapshot:
@@ -119,6 +153,8 @@ class ClaudeCodeWatcher:
             status = STATUS_WAITING if snap.meta.get("has_reply") else STATUS_IDLE
         elif status == STATUS_WAITING and age > 10800:
             status = STATUS_IDLE
+        if status == snap.status:
+            return snap
         return SessionSnapshot(
             id=snap.id,
             title=snap.title,
@@ -127,7 +163,7 @@ class ClaudeCodeWatcher:
             progress=snap.progress,
             updated_at=snap.updated_at,
             workspace_path=snap.workspace_path,
-            meta=dict(snap.meta),
+            meta=snap.meta,
             is_subagent=snap.is_subagent,
         )
 

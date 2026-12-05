@@ -64,6 +64,8 @@ class ContextEngine:
         self._subscribers: list[queue.Queue[dict[str, Any]]] = []
         self._has_hud = False
         self._hud_wake_callbacks: list[Callable[[], None]] = []
+        self._snapshot_version: int = 0
+        self._last_structural_sig: Any = None
         self._stop_event = threading.Event()
         self._thread: threading.Thread | None = None
 
@@ -140,9 +142,13 @@ class ContextEngine:
                 except queue.Empty:
                     pass
 
-    def get_snapshot(self) -> dict[str, Any]:
+    def get_snapshot_version(self) -> int:
         with self._lock:
-            return copy.deepcopy(self._latest_payload)
+            return self._snapshot_version
+
+    def get_snapshot(self, copy_data: bool = True) -> dict[str, Any]:
+        with self._lock:
+            return copy.deepcopy(self._latest_payload) if copy_data else self._latest_payload
 
     def ingest_webhook(self, payload: dict[str, Any], now: float | None = None) -> dict[str, Any]:
         now = time.time() if now is None else now
@@ -307,6 +313,27 @@ class ContextEngine:
 
         enriched.sort(key=sort_key)
 
+        structural_sig = (
+            tuple(
+                (
+                    r["id"],
+                    r["title"],
+                    r["status"],
+                    r["progress"],
+                    r["updated_at"],
+                    r["pinned"],
+                    r["hidden"],
+                    r["acked"],
+                    r["overdue"],
+                    r["note"],
+                )
+                for r in enriched
+            ),
+            tuple(sorted(counts.items())),
+            tuple(sorted((str(k), str(v)) for k, v in settings.items())),
+            tuple(state["watched_repos"]),
+        )
+
         payload = {
             "sessions": enriched,
             "counts": counts,
@@ -315,10 +342,15 @@ class ContextEngine:
             "server_time": now,
         }
         with self._lock:
+            changed = (not self._seeded) or (structural_sig != self._last_structural_sig)
             self._latest_payload = payload
             self._seeded = True
+            if changed:
+                self._last_structural_sig = structural_sig
+                self._snapshot_version += 1
 
-        self._broadcast("snapshot", payload)
+        if changed:
+            self._broadcast("snapshot", payload)
 
         for al in alerts_to_emit:
             label = "Needs attention" if al["status"] == STATUS_WAITING else "Attention / Error"

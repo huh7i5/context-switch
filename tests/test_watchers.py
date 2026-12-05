@@ -17,6 +17,9 @@ class WatcherTests(unittest.TestCase):
         cleaned = clean_one_line(raw, max_len=80)
         self.assertEqual(cleaned, "Fix bug Please check auth.py")
 
+        md_raw = "Updated [release.yml](file:///D:/Context%20Switch/.github/workflows/release.yml) and see [Actions](https://github.com/huh7i5/context-switch/actions)"
+        self.assertEqual(clean_one_line(md_raw, max_len=100), "Updated release.yml and see Actions")
+
     def test_antigravity_running_waiting_and_subagent(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -152,6 +155,18 @@ class WatcherTests(unittest.TestCase):
             items2 = {s.id: s for s in watcher.scan(now=now)}
             self.assertEqual(items2["codex:rollout-2026-12-04-run"].status, STATUS_RUNNING)
             self.assertEqual(items2["codex:rollout-2026-12-04-run"].progress, "Running tool: shell")
+
+            # Missing cwd should fall back to first user message instead of codex-<hash>
+            rows3 = [
+                {"type": "event_msg", "payload": {"type": "user_message", "message": "Audit authentication middleware"}},
+                {"type": "event_msg", "payload": {"type": "task_complete", "last_agent_message": "Audit complete."}},
+            ]
+            f3 = root / "rollout-2026-12-04-nocwd.jsonl"
+            f3.write_text("\n".join(json.dumps(r) for r in rows3), encoding="utf-8")
+            os.utime(f3, (now - 10, now - 10))
+
+            items3 = {s.id: s for s in watcher.scan(now=now)}
+            self.assertEqual(items3["codex:rollout-2026-12-04-nocwd"].title, "Audit authentication middleware")
 
 
 if __name__ == "__main__":

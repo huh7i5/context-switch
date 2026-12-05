@@ -41,6 +41,19 @@ class CodexWatcher:
         self.root = Path(root) if root else default_codex_root()
         self.max_scan = max_scan
         self._cache: dict[str, tuple[float, int, SessionSnapshot]] = {}
+        self._dir_mtimes: dict[Path, int] = {}
+        self._known_files: list[Path] = []
+
+    def _dirs_unchanged(self) -> bool:
+        if not self._dir_mtimes or not self._known_files:
+            return False
+        for d, prev_ns in self._dir_mtimes.items():
+            try:
+                if os.stat(d).st_mtime_ns != prev_ns:
+                    return False
+            except OSError:
+                return False
+        return True
 
     def scan(
         self,
@@ -54,19 +67,37 @@ class CodexWatcher:
         pinned_ids = pinned_ids or set()
         candidates: list[tuple[float, int, Path]] = []
 
-        try:
-            for dirpath, _, filenames in os.walk(self.root):
-                for fn in filenames:
-                    if not fn.endswith(".jsonl"):
-                        continue
-                    fpath = Path(dirpath) / fn
+        if self._dirs_unchanged():
+            for fpath in self._known_files:
+                try:
+                    st = os.stat(fpath)
+                except OSError:
+                    continue
+                candidates.append((st.st_mtime, st.st_size, fpath))
+        else:
+            dir_mtimes: dict[Path, int] = {}
+            known: list[Path] = []
+            try:
+                for dirpath, _, filenames in os.walk(self.root):
+                    dp = Path(dirpath)
                     try:
-                        st = os.stat(fpath)
+                        dir_mtimes[dp] = os.stat(dp).st_mtime_ns
                     except OSError:
-                        continue
-                    candidates.append((st.st_mtime, st.st_size, fpath))
-        except OSError:
-            return []
+                        pass
+                    for fn in filenames:
+                        if not fn.endswith(".jsonl"):
+                            continue
+                        fpath = dp / fn
+                        try:
+                            st = os.stat(fpath)
+                        except OSError:
+                            continue
+                        known.append(fpath)
+                        candidates.append((st.st_mtime, st.st_size, fpath))
+            except OSError:
+                return []
+            self._dir_mtimes = dir_mtimes
+            self._known_files = known
 
         candidates.sort(key=lambda x: x[0], reverse=True)
         selected: list[tuple[float, int, Path]] = []
@@ -92,6 +123,9 @@ class CodexWatcher:
                 self._cache[sid] = (mtime, size, snap)
                 snap = self._refresh_time_status(snap, now)
             results.append(snap)
+        if len(self._cache) > self.max_scan * 2:
+            active_sids = {f"codex:{item[2].stem}" for item in selected}
+            self._cache = {k: v for k, v in self._cache.items() if k in active_sids}
         return results
 
     def _refresh_time_status(self, snap: SessionSnapshot, now: float) -> SessionSnapshot:
@@ -101,6 +135,8 @@ class CodexWatcher:
             status = STATUS_WAITING if snap.meta.get("has_reply") else STATUS_IDLE
         elif status == STATUS_WAITING and age > 10800:
             status = STATUS_IDLE
+        if status == snap.status:
+            return snap
         return SessionSnapshot(
             id=snap.id,
             title=snap.title,
@@ -109,7 +145,7 @@ class CodexWatcher:
             progress=snap.progress,
             updated_at=snap.updated_at,
             workspace_path=snap.workspace_path,
-            meta=dict(snap.meta),
+            meta=snap.meta,
             is_subagent=snap.is_subagent,
         )
 
@@ -125,11 +161,20 @@ class CodexWatcher:
         tail_entries = parse_json_lines(tail_lines)
 
         cwd = ""
+        first_user = ""
         for e in head_entries:
             payload = e.get("payload")
-            if isinstance(payload, dict) and payload.get("cwd"):
+            if not isinstance(payload, dict):
+                continue
+            if not cwd and payload.get("cwd"):
                 cwd = str(payload["cwd"])
-                break
+            if not first_user:
+                etype = str(e.get("type", ""))
+                ptype = str(payload.get("type", ""))
+                if etype == "event_msg" and ptype == "user_message" and payload.get("message"):
+                    first_user = clean_one_line(str(payload["message"]), max_len=48)
+                elif etype == "response_item" and ptype == "message" and payload.get("role") == "user":
+                    first_user = clean_one_line(_extract_codex_msg_text(payload), max_len=48)
 
         last_user = ""
         last_reply = ""
@@ -154,6 +199,8 @@ class CodexWatcher:
                     msg = clean_one_line(str(payload.get("message", "")), max_len=90)
                     if msg:
                         last_user = msg
+                        if not first_user:
+                            first_user = clean_one_line(msg, max_len=48)
                 elif ptype in ("item_completed", "agent_reasoning"):
                     if last_event_kind != "task_complete":
                         last_event_kind = "running_event"
@@ -168,6 +215,8 @@ class CodexWatcher:
                     txt = _extract_codex_msg_text(payload)
                     if txt:
                         last_user = txt
+                        if not first_user:
+                            first_user = clean_one_line(txt, max_len=48)
                 elif ptype == "message" and role == "assistant":
                     last_event_kind = "assistant"
                     txt = _extract_codex_msg_text(payload)
@@ -175,7 +224,7 @@ class CodexWatcher:
                         last_reply = txt
 
         workspace_path = cwd if cwd and Path(cwd).is_dir() else None
-        title = Path(cwd).name if cwd else f"codex-{fpath.stem[-8:]}"
+        title = (Path(cwd).name if cwd else "") or first_user or f"codex-{fpath.stem[-8:]}"
         if not title:
             title = cwd or f"codex-{fpath.stem[-8:]}"
 

@@ -55,8 +55,8 @@
 ### 下载桌面安装包（免 Python 环境，开箱即用）
 
 直接前往 [GitHub Releases](https://github.com/huh7i5/context-switch/releases) 下载：
-- **Windows 安装向导**：`ContextSwitch-Setup-0.3.1-win64.exe`（支持桌面快捷方式、可选开机自启与标准卸载）；
-- **便携压缩包**：`ContextSwitch-0.3.1-win64-portable.zip`（解压后双击 `ContextSwitch.exe` 直接运行，另有 macOS / Linux 归档）。
+- **Windows 安装向导**：`ContextSwitch-Setup-0.3.2-win64.exe`（支持桌面快捷方式、可选开机自启与标准卸载）；
+- **便携压缩包**：`ContextSwitch-0.3.2-win64-portable.zip`（解压后双击 `ContextSwitch.exe` 直接运行，另有 macOS / Linux 归档）。
 
 双击 `ContextSwitch.exe` 直接启动桌面悬浮插件（默认不弹网页，仅在浮窗内手动点击 `Web` 或传入 `--open` 时打开浏览器）；重复双击会自动唤醒并前置桌面悬浮插件。
 

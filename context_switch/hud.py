@@ -1,8 +1,9 @@
-"""Apple Dynamic Island-inspired desktop floating widget using built-in tkinter (zero emojis)."""
+"""Apple Dynamic Island-inspired desktop floating widget with rounded Canvas cards (zero emojis)."""
 
 from __future__ import annotations
 
 import ctypes
+import gc
 import os
 import platform
 import subprocess
@@ -25,30 +26,32 @@ SOURCE_LABELS: dict[str, str] = {
 
 THEMES: dict[str, dict[str, str]] = {
     "light": {
-        "border_calm": "#dcdce2",
+        "border_calm": "#dcdce3",
         "border_overdue": "#d0d0d8",
         "border_err": "#ff3b30",
         "surface": "#ffffff",
-        "panel": "#f5f5f7",
+        "panel": "#f4f4f7",
         "card": "#ffffff",
-        "divider": "#e5e5ea",
-        "control": "#f0f0f4",
-        "control_hover": "#e4e4eb",
+        "card_border": "#e4e4ec",
+        "divider": "#e6e6ee",
+        "control": "#ececf1",
+        "control_hover": "#e0e0e7",
         "segment_bg": "#e8e8ee",
         "segment_active": "#ffffff",
         "input_bg": "#f2f2f7",
         "text": "#1d1d1f",
-        "text_sec": "#48484a",
+        "text_sec": "#52525b",
         "muted": "#6e6e73",
         "dim": "#8e8e93",
         "run": "#34c759",
         "run_halo": "#d1fae5",
-        "run_fg": "#16803c",
+        "run_fg": "#15803d",
         "run_bg": "#e6f8ec",
         "wait": "#ff9f0a",
         "wait_halo": "#fef3c7",
         "wait_fg": "#b45309",
         "wait_bg": "#fef3dc",
+        "wait_bg_hover": "#fde8c2",
         "err": "#ff3b30",
         "err_halo": "#fee2e2",
         "err_fg": "#d70015",
@@ -61,18 +64,19 @@ THEMES: dict[str, dict[str, str]] = {
         "menu_active": "#007aff",
     },
     "dark": {
-        "border_calm": "#2c2c2e",
+        "border_calm": "#2c2c30",
         "border_overdue": "#3a3a42",
         "border_err": "#ff453a",
         "surface": "#161618",
-        "panel": "#1c1c1f",
-        "card": "#232328",
-        "divider": "#303036",
-        "control": "#2a2a30",
-        "control_hover": "#36363e",
+        "panel": "#1b1b1e",
+        "card": "#222227",
+        "card_border": "#303037",
+        "divider": "#2c2c32",
+        "control": "#2a2a31",
+        "control_hover": "#373740",
         "segment_bg": "#242429",
-        "segment_active": "#34343b",
-        "input_bg": "#121215",
+        "segment_active": "#34343c",
+        "input_bg": "#131316",
         "text": "#f5f5f7",
         "text_sec": "#a1a1aa",
         "muted": "#8e8e93",
@@ -85,6 +89,7 @@ THEMES: dict[str, dict[str, str]] = {
         "wait_halo": "#3b2a10",
         "wait_fg": "#ffc247",
         "wait_bg": "#33240f",
+        "wait_bg_hover": "#463115",
         "err": "#ff453a",
         "err_halo": "#3b1818",
         "err_fg": "#ff7a72",
@@ -97,6 +102,18 @@ THEMES: dict[str, dict[str, str]] = {
         "menu_active": "#0a84ff",
     },
 }
+
+
+def _enable_dpi_awareness() -> None:
+    if platform.system() != "Windows":
+        return
+    try:
+        ctypes.windll.shcore.SetProcessDpiAwareness(2)
+    except Exception:
+        try:
+            ctypes.windll.user32.SetProcessDPIAware()
+        except Exception:
+            pass
 
 
 def _ui_font(size: int, weight: str = "normal") -> tuple[str, int, str] | tuple[str, int]:
@@ -135,10 +152,46 @@ def _open_folder(path_str: str) -> None:
         pass
 
 
+def _draw_rounded_box(
+    canvas: tk.Canvas,
+    x1: float,
+    y1: float,
+    x2: float,
+    y2: float,
+    radius: float,
+    fill: str,
+    border: str = "",
+    tag: str = "",
+) -> list[int]:
+    """Draw a smooth rounded rectangle (plus optional 1px border) using oval corners."""
+    items: list[int] = []
+    kw = {"tags": (tag,)} if tag else {}
+
+    def _filled(ax1: float, ay1: float, ax2: float, ay2: float, r: float, col: str) -> None:
+        r = max(1.0, min(r, (ax2 - ax1) / 2.0, (ay2 - ay1) / 2.0))
+        d = r * 2.0
+        items.append(canvas.create_oval(ax1, ay1, ax1 + d, ay1 + d, fill=col, outline="", **kw))
+        items.append(canvas.create_oval(ax2 - d, ay1, ax2, ay1 + d, fill=col, outline="", **kw))
+        items.append(canvas.create_oval(ax1, ay2 - d, ax1 + d, ay2, fill=col, outline="", **kw))
+        items.append(canvas.create_oval(ax2 - d, ay2 - d, ax2, ay2, fill=col, outline="", **kw))
+        items.append(canvas.create_rectangle(ax1 + r, ay1, ax2 - r, ay2, fill=col, outline="", **kw))
+        items.append(canvas.create_rectangle(ax1, ay1 + r, ax2, ay2 - r, fill=col, outline="", **kw))
+
+    if border:
+        _filled(x1, y1, x2, y2, radius, border)
+        _filled(x1 + 1, y1 + 1, x2 - 1, y2 - 1, max(1.0, radius - 1.0), fill)
+    else:
+        _filled(x1, y1, x2, y2, radius, fill)
+    return items
+
+
 class FloatingHud:
-    """Apple White Dynamic Island capsule + expandable zero-flicker desktop floating widget."""
+    """Apple White Dynamic Island capsule + rounded Canvas floating cards (low-RAM, zero flicker)."""
+
+    MAX_CARDS_DEFAULT = 20
 
     def __init__(self, engine: ContextEngine, url: str) -> None:
+        _enable_dpi_awareness()
         self.engine = engine
         self.url = url
         self.root = tk.Tk()
@@ -167,20 +220,23 @@ class FloatingHud:
         self.source_filter = "all"
         self.show_hidden = False
         self.show_prefs = False
+        self._show_all_cards = False
 
         self._open_notes: set[str] = set()
         self._note_widgets: set[tk.Widget] = set()
-        self._age_labels: dict[str, tk.Label] = {}
+        self._age_items: dict[str, tuple[tk.Canvas, int]] = {}
         self._hovered_sid: str | None = None
         self._hover_title: str | None = None
         self._hover_status: str | None = None
         self._dot_hitboxes: list[tuple[int, int, str, str, str]] = []
+        self._toolbar_regions: list[tuple[float, float, float, float, Any]] = []
 
-        # Cached render signatures prevent redundant tkinter repaints / flickering
         self._last_root_bg: str | None = None
+        self._last_snapshot_version: int = -1
         self._last_header_sig: Any = None
         self._last_dots_sig: Any = None
         self._last_cards_sig: Any = None
+        self._last_minute_bucket: int = -1
 
         self._banner_job: str | None = None
         self._refresh_job: str | None = None
@@ -188,7 +244,7 @@ class FloatingHud:
         self.compact_width = 296
         self.compact_height = 38
         self.panel_width = 468
-        self.panel_height = 520
+        self.panel_height = 554
         self.width = self.panel_width if self.expanded else self.compact_width
         self.height = self.panel_height if self.expanded else self.compact_height
 
@@ -219,15 +275,14 @@ class FloatingHud:
         self.root.configure(bg=pal["border_calm"])
         self._last_root_bg = pal["border_calm"]
 
-        # 1px hairline outer border container
         self.frame = tk.Frame(self.root, bg=pal["surface"], bd=0)
         self.frame.pack(fill="both", expand=True, padx=1, pady=1)
 
-        # --- Compact Dynamic Island Header (shown when collapsed) ---
+        # --- Compact Dynamic Island Bar ---
         self.island_bar = tk.Frame(self.frame, bg=pal["surface"], height=36)
         self.island_canvas = tk.Canvas(
             self.island_bar,
-            width=124,
+            width=116,
             height=36,
             bg=pal["surface"],
             highlightthickness=0,
@@ -266,18 +321,18 @@ class FloatingHud:
         for w in (self.island_bar, self.island_canvas, self.island_lbl):
             self._bind_drag_or_click(w, on_click=lambda: self.toggle_expanded(True))
 
-        # --- Expanded Header Bar (shown when expanded) ---
-        self.header = tk.Frame(self.frame, bg=pal["surface"], height=38)
+        # --- Expanded Header Bar ---
+        self.header = tk.Frame(self.frame, bg=pal["surface"], height=40)
         self.run_dot = tk.Canvas(self.header, width=10, height=10, bg=pal["surface"], highlightthickness=0)
-        self.run_dot_oval = self.run_dot.create_oval(2, 2, 8, 8, fill=pal["run"], outline="")
-        self.run_dot.pack(side="left", padx=(12, 4), pady=14)
+        self.run_dot_oval = self.run_dot.create_oval(1, 1, 9, 9, fill=pal["run"], outline="")
+        self.run_dot.pack(side="left", padx=(14, 4), pady=15)
 
         self.run_lbl = tk.Label(self.header, text="RUN 0", fg=pal["run_fg"], bg=pal["surface"], font=_ui_font(9, "bold"))
-        self.run_lbl.pack(side="left", padx=(0, 9))
+        self.run_lbl.pack(side="left", padx=(0, 10))
 
         self.wait_dot = tk.Canvas(self.header, width=10, height=10, bg=pal["surface"], highlightthickness=0)
-        self.wait_dot_oval = self.wait_dot.create_oval(2, 2, 8, 8, fill=pal["dot_off"], outline="")
-        self.wait_dot.pack(side="left", padx=(0, 4), pady=14)
+        self.wait_dot_oval = self.wait_dot.create_oval(1, 1, 9, 9, fill=pal["dot_off"], outline="")
+        self.wait_dot.pack(side="left", padx=(0, 4), pady=15)
 
         self.wait_lbl = tk.Label(self.header, text="WAIT 0", fg=pal["dim"], bg=pal["surface"], font=_ui_font(9, "bold"))
         self.wait_lbl.pack(side="left", padx=(0, 8))
@@ -307,7 +362,7 @@ class FloatingHud:
         self._toggle_line = self.toggle_btn.create_line(
             9, 13, 13, 9, 17, 13, fill=pal["muted"], width=1.6, capstyle="round", joinstyle="round"
         )
-        self.toggle_btn.pack(side="right", padx=(2, 10), pady=8)
+        self.toggle_btn.pack(side="right", padx=(2, 12), pady=9)
         self.toggle_btn.bind("<Button-1>", lambda _e: self.toggle_expanded(False))
         self.toggle_btn.bind("<Enter>", lambda _e: self.toggle_btn.itemconfig(self._toggle_bg, fill=self._pal()["control_hover"]))
         self.toggle_btn.bind("<Leave>", lambda _e: self.toggle_btn.itemconfig(self._toggle_bg, fill=self._pal()["control"]))
@@ -318,7 +373,7 @@ class FloatingHud:
         # --- Expandable Body ---
         self.body = tk.Frame(self.frame, bg=pal["panel"], bd=0)
         self._build_body_chrome()
-        for w in (self.toolbar, self.footer, self.footer_lbl):
+        for w in (self.toolbar_canvas, self.footer, self.footer_lbl):
             w.bind("<Button-3>", self._show_menu)
 
         self.menu = tk.Menu(self.root, tearoff=0, bd=0)
@@ -360,39 +415,21 @@ class FloatingHud:
         self.top_divider = tk.Frame(self.body, bg=pal["divider"], height=1)
         self.top_divider.pack(fill="x")
 
-        self.toolbar = tk.Frame(self.body, bg=pal["panel"], padx=10, pady=8)
-        self.toolbar.pack(fill="x")
-
-        self.seg_frame = tk.Frame(self.toolbar, bg=pal["segment_bg"], padx=2, pady=2)
-        self.seg_frame.pack(side="left")
-
-        self._tab_buttons: dict[str, tk.Label] = {}
-        for key, label in (("all", "All"), ("waiting", "Wait"), ("running", "Run"), ("pinned", "Pin")):
-            lbl = tk.Label(
-                self.seg_frame,
-                text=label,
-                fg=pal["muted"],
-                bg=pal["segment_bg"],
-                font=_ui_font(8, "bold"),
-                padx=8,
-                pady=3,
-                cursor="hand2",
-            )
-            lbl.pack(side="left", padx=1)
-            lbl.bind("<Button-1>", lambda _e, k=key: self._set_filter(k))
-            self._tab_buttons[key] = lbl
-
-        self.prefs_btn = self._make_chip_btn(self.toolbar, "Prefs", self._toggle_prefs)
-        self.prefs_btn.pack(side="right", padx=(4, 0))
-
-        self.repo_btn = self._make_chip_btn(self.toolbar, "+Repo", self._pick_and_watch_repo)
-        self.repo_btn.pack(side="right", padx=(4, 0))
-
-        self.ack_all_btn = self._make_chip_btn(self.toolbar, "Ack All", self._ack_all)
-        self.ack_all_btn.pack(side="right", padx=(4, 0))
+        # Pure Canvas toolbar with true pill segmented control & rounded buttons
+        self.toolbar_canvas = tk.Canvas(
+            self.body,
+            width=466,
+            height=42,
+            bg=pal["panel"],
+            highlightthickness=0,
+            cursor="hand2",
+        )
+        self.toolbar_canvas.pack(fill="x")
+        self.toolbar_canvas.bind("<Button-1>", self._on_toolbar_click)
+        self._draw_toolbar()
 
         # Collapsible Prefs drawer
-        self.prefs_panel = tk.Frame(self.body, bg=pal["card"], padx=10, pady=8)
+        self.prefs_panel = tk.Frame(self.body, bg=pal["card"], padx=12, pady=8)
         self.prefs_row1 = tk.Frame(self.prefs_panel, bg=pal["card"])
         self.prefs_row1.pack(fill="x")
 
@@ -431,7 +468,7 @@ class FloatingHud:
         self.repos_wrap.pack(fill="x", pady=(6, 0))
 
         self.list_container = tk.Frame(self.body, bg=pal["panel"])
-        self.list_container.pack(fill="both", expand=True, padx=10, pady=(0, 6))
+        self.list_container.pack(fill="both", expand=True, padx=12, pady=(0, 6))
 
         self.canvas = tk.Canvas(self.list_container, bg=pal["panel"], highlightthickness=0, bd=0)
         self.canvas.pack(fill="both", expand=True)
@@ -441,7 +478,7 @@ class FloatingHud:
         self.cards_frame.bind("<Configure>", lambda _e: self.canvas.configure(scrollregion=self.canvas.bbox("all")))
         self.canvas.bind("<Configure>", lambda e: self.canvas.itemconfigure(self._canvas_win, width=e.width))
 
-        self.footer = tk.Frame(self.body, bg=pal["surface"], height=28, padx=12)
+        self.footer = tk.Frame(self.body, bg=pal["surface"], height=28, padx=14)
         self.footer.pack(fill="x", side="bottom")
         self.footer.pack_propagate(False)
         self.footer_lbl = tk.Label(
@@ -486,22 +523,54 @@ class FloatingHud:
         self.source_lbl.pack(side="right", padx=(4, 0))
         self.source_lbl.bind("<Button-1>", lambda _e: self._cycle_source_filter())
 
-    def _make_chip_btn(self, parent: tk.Widget, text: str, command: Any) -> tk.Label:
+    def _draw_toolbar(self) -> None:
         pal = self._pal()
-        btn = tk.Label(
-            parent,
-            text=text,
-            fg=pal["text_sec"],
-            bg=pal["control"],
-            font=_ui_font(8, "bold"),
-            padx=7,
-            pady=3,
-            cursor="hand2",
-        )
-        btn.bind("<Button-1>", lambda _e: command())
-        btn.bind("<Enter>", lambda _e, b=btn: b.config(bg=self._pal()["control_hover"], fg=self._pal()["text"]))
-        btn.bind("<Leave>", lambda _e, b=btn: b.config(bg=self._pal()["control"], fg=self._pal()["text_sec"]))
-        return btn
+        c = self.toolbar_canvas
+        c.delete("all")
+        self._toolbar_regions.clear()
+
+        # Segmented pill container on left
+        sx, sy, sh = 12, 8, 26
+        tabs = [("all", "All", 40), ("waiting", "Wait", 44), ("running", "Run", 42), ("pinned", "Pin", 40)]
+        total_sw = sum(w for _, _, w in tabs) + 6
+        _draw_rounded_box(c, sx, sy, sx + total_sw, sy + sh, 13, pal["segment_bg"])
+
+        cx = sx + 3
+        for key, title, tw in tabs:
+            active = key == self.status_filter
+            if active:
+                _draw_rounded_box(c, cx, sy + 3, cx + tw, sy + sh - 3, 10, pal["segment_active"])
+            c.create_text(
+                cx + tw / 2,
+                sy + sh / 2,
+                text=title,
+                fill=pal["text"] if active else pal["muted"],
+                font=_ui_font(8, "bold" if active else "normal"),
+            )
+            self._toolbar_regions.append((cx, sy, cx + tw, sy + sh, lambda k=key: self._set_filter(k)))
+            cx += tw
+
+        # Right-side action pills: Ack All, +Repo, Prefs
+        rx = 454
+        right_pills = [
+            ("Prefs", 48, self._toggle_prefs, self.show_prefs),
+            ("+Repo", 52, self._pick_and_watch_repo, False),
+            ("Ack All", 56, self._ack_all, False),
+        ]
+        for label, pw, cb, active in right_pills:
+            x1 = rx - pw
+            bg = pal["accent_bg"] if active else pal["control"]
+            fg = pal["accent_fg"] if active else pal["text_sec"]
+            _draw_rounded_box(c, x1, sy, rx, sy + sh, 13, bg)
+            c.create_text((x1 + rx) / 2, sy + sh / 2, text=label, fill=fg, font=_ui_font(8, "bold"))
+            self._toolbar_regions.append((x1, sy, rx, sy + sh, cb))
+            rx = x1 - 6
+
+    def _on_toolbar_click(self, event: tk.Event[Any]) -> None:
+        for x1, y1, x2, y2, cb in self._toolbar_regions:
+            if x1 <= event.x <= x2 and y1 <= event.y <= y2:
+                cb()
+                return
 
     def _rebuild_menu(self) -> None:
         pal = self._pal()
@@ -532,7 +601,6 @@ class FloatingHud:
         pal = self._pal()
         self.frame.config(bg=pal["surface"])
 
-        # Dynamic Island compact bar
         self.island_bar.config(bg=pal["surface"])
         self.island_canvas.config(bg=pal["surface"])
         self.island_lbl.config(bg=pal["surface"])
@@ -540,7 +608,6 @@ class FloatingHud:
         self.island_chevron.itemconfig(self._island_chev_bg, fill=pal["control"])
         self.island_chevron.itemconfig(self._island_chev_line, fill=pal["muted"])
 
-        # Expanded header
         self.header.config(bg=pal["surface"])
         self.run_dot.config(bg=pal["surface"])
         self.run_lbl.config(bg=pal["surface"])
@@ -552,20 +619,10 @@ class FloatingHud:
         self.toggle_btn.itemconfig(self._toggle_bg, fill=pal["control"])
         self.toggle_btn.itemconfig(self._toggle_line, fill=pal["muted"])
 
-        # Expanded body
         self.body.config(bg=pal["panel"])
         self.top_divider.config(bg=pal["divider"])
-        self.toolbar.config(bg=pal["panel"])
-        self.seg_frame.config(bg=pal["segment_bg"])
-        for key, lbl in self._tab_buttons.items():
-            active = key == self.status_filter
-            lbl.config(
-                bg=pal["segment_active"] if active else pal["segment_bg"],
-                fg=pal["text"] if active else pal["muted"],
-            )
-
-        for btn in (self.prefs_btn, self.repo_btn, self.ack_all_btn):
-            btn.config(bg=pal["control"], fg=pal["text_sec"])
+        self.toolbar_canvas.config(bg=pal["panel"])
+        self._draw_toolbar()
 
         self.prefs_panel.config(bg=pal["card"])
         self.prefs_row1.config(bg=pal["card"])
@@ -644,19 +701,19 @@ class FloatingHud:
                 self._hovered_sid = sid
                 self._hover_title = title
                 self._hover_status = st
-                self._update_island_label(self.engine.get_snapshot())
+                self._update_island_label(self.engine.get_snapshot(copy_data=False))
         elif self._hovered_sid is not None:
             self._hovered_sid = None
             self._hover_title = None
             self._hover_status = None
-            self._update_island_label(self.engine.get_snapshot())
+            self._update_island_label(self.engine.get_snapshot(copy_data=False))
 
     def _on_island_leave(self, _event: tk.Event[Any]) -> None:
         if self._hovered_sid is not None:
             self._hovered_sid = None
             self._hover_title = None
             self._hover_status = None
-            self._update_island_label(self.engine.get_snapshot())
+            self._update_island_label(self.engine.get_snapshot(copy_data=False))
 
     def _on_mousewheel(self, event: tk.Event[Any]) -> None:
         if not self.expanded:
@@ -694,29 +751,32 @@ class FloatingHud:
 
     def _set_filter(self, key: str) -> None:
         self.status_filter = key
-        self._apply_theme_colors()
+        self._show_all_cards = False
+        self._draw_toolbar()
         self._last_cards_sig = None
-        self._refresh(schedule_next=False)
+        self._refresh(schedule_next=False, force=True)
 
     def _cycle_source_filter(self) -> None:
         order = ["all", "antigravity", "claude", "codex", "git", "webhook"]
         idx = (order.index(self.source_filter) + 1) % len(order) if self.source_filter in order else 0
         self.source_filter = order[idx]
+        self._show_all_cards = False
         label = "All" if self.source_filter == "all" else SOURCE_LABELS.get(self.source_filter, self.source_filter)
         self.source_lbl.config(text=f"Source: {label}")
         self._last_cards_sig = None
-        self._refresh(schedule_next=False)
+        self._refresh(schedule_next=False, force=True)
 
     def _toggle_prefs(self) -> None:
         self.show_prefs = not self.show_prefs
+        self._draw_toolbar()
         if self.show_prefs:
-            self.prefs_panel.pack(fill="x", padx=10, pady=(0, 8), before=self.list_container)
+            self.prefs_panel.pack(fill="x", padx=12, pady=(0, 8), before=self.list_container)
             self._sync_prefs_controls()
         else:
             self.prefs_panel.pack_forget()
 
     def _sync_prefs_controls(self) -> None:
-        snap = self.engine.get_snapshot()
+        snap = self.engine.get_snapshot(copy_data=False)
         settings = snap.get("settings", {})
         self.stale_var.set(str(settings.get("stale_minutes", 15)))
         self.sound_var.set(bool(settings.get("sound", True)))
@@ -729,8 +789,7 @@ class FloatingHud:
         pal = self._pal()
         repos = snap.get("watched_repos", [])
         if repos:
-            lbl = tk.Label(self.repos_wrap, text="Repos:", fg=pal["dim"], bg=pal["card"], font=_ui_font(8))
-            lbl.pack(side="left", padx=(0, 4))
+            tk.Label(self.repos_wrap, text="Repos:", fg=pal["dim"], bg=pal["card"], font=_ui_font(8)).pack(side="left", padx=(0, 4))
         for rp in repos:
             short = Path(rp).name or rp
             chip = tk.Frame(self.repos_wrap, bg=pal["control"], padx=5, pady=1)
@@ -747,8 +806,7 @@ class FloatingHud:
             return
         self.engine.store.update_settings({"stale_minutes": mins})
         self.engine.poll_once(allow_alerts=False)
-        self._last_cards_sig = None
-        self._refresh(schedule_next=False)
+        self._refresh(schedule_next=False, force=True)
 
     def _save_toggles(self) -> None:
         self.engine.store.update_settings({
@@ -757,13 +815,12 @@ class FloatingHud:
             "show_subagents": bool(self.sub_var.get()),
         })
         self.engine.poll_once(allow_alerts=False)
-        self._last_cards_sig = None
-        self._refresh(schedule_next=False)
+        self._refresh(schedule_next=False, force=True)
 
     def _toggle_show_hidden(self) -> None:
         self.show_hidden = bool(self.hidden_var.get())
         self._last_cards_sig = None
-        self._refresh(schedule_next=False)
+        self._refresh(schedule_next=False, force=True)
 
     def _pick_and_watch_repo(self) -> None:
         chosen = filedialog.askdirectory(title="Select Git repository folder to watch", parent=self.root)
@@ -773,8 +830,7 @@ class FloatingHud:
         self.engine.poll_once(allow_alerts=False)
         if self.show_prefs:
             self._sync_prefs_controls()
-        self._last_cards_sig = None
-        self._refresh(schedule_next=False)
+        self._refresh(schedule_next=False, force=True)
         self._set_footer_status(f"Watching: {Path(chosen).name}")
 
     def _remove_repo(self, path: str) -> None:
@@ -782,8 +838,7 @@ class FloatingHud:
         self.engine.poll_once(allow_alerts=False)
         if self.show_prefs:
             self._sync_prefs_controls()
-        self._last_cards_sig = None
-        self._refresh(schedule_next=False)
+        self._refresh(schedule_next=False, force=True)
 
     def toggle_theme(self) -> None:
         self.theme = "dark" if self.theme == "light" else "light"
@@ -793,7 +848,15 @@ class FloatingHud:
         self._last_dots_sig = None
         self._last_cards_sig = None
         self._apply_theme_colors()
-        self._refresh(schedule_next=False)
+        self._refresh(schedule_next=False, force=True)
+
+    def _free_cards(self) -> None:
+        self._note_widgets.clear()
+        self._age_items.clear()
+        self._last_cards_sig = None
+        for child in self.cards_frame.winfo_children():
+            child.destroy()
+        gc.collect()
 
     def toggle_expanded(self, force: bool | None = None) -> None:
         target = (not self.expanded) if force is None else bool(force)
@@ -820,12 +883,12 @@ class FloatingHud:
         else:
             self.body.pack_forget()
             self.header.pack_forget()
+            self._free_cards()
             self.island_bar.pack(fill="both", expand=True)
             self.island_bar.pack_propagate(False)
             self.width = self.compact_width
             self.height = self.compact_height
 
-        # Bloom/collapse symmetrically from horizontal center
         new_x = max(8, min(center_x - self.width // 2, max(8, screen_w - self.width - 8)))
         new_y = max(8, min(cur_y, max(8, screen_h - self.height - 40)))
         self.root.geometry(f"{self.width}x{self.height}+{new_x}+{new_y}")
@@ -835,7 +898,7 @@ class FloatingHud:
         self._last_cards_sig = None
         self._apply_theme_colors()
         self._apply_native_round_corners()
-        self._refresh(schedule_next=False)
+        self._refresh(schedule_next=False, force=True)
 
     def request_wake(self) -> None:
         """Thread-safe callback invoked by HTTP server to surface and expand the widget."""
@@ -853,7 +916,7 @@ class FloatingHud:
             if not self.expanded:
                 self.toggle_expanded(force=True)
             else:
-                self._refresh(schedule_next=False)
+                self._refresh(schedule_next=False, force=True)
             self.root.focus_force()
         except Exception:
             pass
@@ -862,7 +925,7 @@ class FloatingHud:
         webbrowser.open(self.url)
 
     def _ack_all(self) -> None:
-        snap = self.engine.get_snapshot()
+        snap = self.engine.get_snapshot(copy_data=False)
         pairs = [
             (s["id"], float(s["updated_at"]))
             for s in snap["sessions"]
@@ -870,26 +933,22 @@ class FloatingHud:
         ]
         self.engine.store.ack_many(pairs)
         self.engine.poll_once(allow_alerts=False)
-        self._last_cards_sig = None
-        self._refresh(schedule_next=False)
+        self._refresh(schedule_next=False, force=True)
 
     def _ack_one(self, sid: str, updated_at: float) -> None:
         self.engine.store.ack(sid, updated_at)
         self.engine.poll_once(allow_alerts=False)
-        self._last_cards_sig = None
-        self._refresh(schedule_next=False)
+        self._refresh(schedule_next=False, force=True)
 
     def _toggle_pin(self, sid: str) -> None:
         self.engine.store.toggle_pin(sid)
         self.engine.poll_once(allow_alerts=False)
-        self._last_cards_sig = None
-        self._refresh(schedule_next=False)
+        self._refresh(schedule_next=False, force=True)
 
     def _toggle_hide(self, sid: str) -> None:
         self.engine.store.toggle_hide(sid)
         self.engine.poll_once(allow_alerts=False)
-        self._last_cards_sig = None
-        self._refresh(schedule_next=False)
+        self._refresh(schedule_next=False, force=True)
 
     def _open_note_editor(self, sid: str) -> None:
         if sid in self._open_notes:
@@ -897,7 +956,7 @@ class FloatingHud:
         else:
             self._open_notes.add(sid)
         self._last_cards_sig = None
-        self._refresh(schedule_next=False)
+        self._refresh(schedule_next=False, force=True)
 
     def _save_note(self, sid: str, value: str) -> None:
         cleaned = value.strip()
@@ -905,8 +964,7 @@ class FloatingHud:
             self._open_notes.discard(sid)
         self.engine.store.set_note(sid, cleaned)
         self.engine.poll_once(allow_alerts=False)
-        self._last_cards_sig = None
-        self._refresh(schedule_next=False)
+        self._refresh(schedule_next=False, force=True)
         if cleaned:
             self._set_footer_status("Saved NEXT parking note")
 
@@ -978,7 +1036,6 @@ class FloatingHud:
             for s in snap.get("sessions", [])
             if not s.get("hidden") and s.get("status") in ("running", "waiting", "error")
         ]
-        # Order running green dots first, then waiting amber, then error red
         priority = {"running": 0, "waiting": 1, "error": 2}
         active.sort(key=lambda r: (priority.get(r["status"], 9), -float(r.get("updated_at", 0.0))))
 
@@ -992,7 +1049,6 @@ class FloatingHud:
         self._dot_hitboxes.clear()
 
         if not active:
-            # Single calm neutral dot when all clear
             self.island_canvas.create_oval(4, 13, 14, 23, fill=pal["dot_off"], outline="")
             self.island_canvas.configure(width=22)
             return
@@ -1012,7 +1068,6 @@ class FloatingHud:
             else:
                 core, halo = pal["err"], pal["err_halo"]
 
-            # Soft outer halo + crisp inner status circle
             self.island_canvas.create_oval(x, cy - 7, x + 14, cy + 7, fill=halo, outline="")
             self.island_canvas.create_oval(x + 2, cy - 5, x + 12, cy + 5, fill=core, outline="")
             self._dot_hitboxes.append((x, x + 14, str(s["id"]), str(s["title"]), str(st)))
@@ -1030,7 +1085,7 @@ class FloatingHud:
             short = self._hover_title if len(self._hover_title) <= 18 else self._hover_title[:16] + ".."
             st_lbl = "Run" if self._hover_status == "running" else ("Wait" if self._hover_status == "waiting" else "Err")
             col = pal["run_fg"] if self._hover_status == "running" else (pal["wait_fg"] if self._hover_status == "waiting" else pal["err_fg"])
-            self.island_lbl.config(text=f"{short}  ·  {st_lbl}", fg=col)
+            self.island_lbl.config(text=f"{short}  \u00b7  {st_lbl}", fg=col)
             return
 
         counts = snap.get("counts", {})
@@ -1047,13 +1102,188 @@ class FloatingHud:
             parts.append(f"{err_n} error")
 
         if parts:
-            txt = "  ·  ".join(parts)
+            txt = "  \u00b7  ".join(parts)
             fg = pal["text"]
         else:
             txt = "All clear"
             fg = pal["muted"]
         if self.island_lbl.cget("text") != txt or self.island_lbl.cget("fg") != fg:
             self.island_lbl.config(text=txt, fg=fg)
+
+    def _build_rounded_card(self, s: dict[str, Any], server_time: float, stale_min: int) -> tk.Canvas:
+        """Render a complete Apple-style rounded card onto a single Canvas widget (low RAM, zero flicker)."""
+        pal = self._pal()
+        sid = s["id"]
+        st = s["status"]
+        note_val = str(s.get("note") or "")
+        show_note = bool(note_val) or (sid in self._open_notes)
+
+        prog_txt = str(s.get("progress") or "-")
+        # Estimate summary line count for clean 1-2 line card height
+        is_two_line = len(prog_txt) > 62
+        summary_h = 34 if is_two_line else 22
+        note_h = 32 if show_note else 0
+        card_w = 442
+        card_h = 68 + summary_h + note_h
+
+        c = tk.Canvas(
+            self.cards_frame,
+            width=card_w,
+            height=card_h,
+            bg=pal["panel"],
+            highlightthickness=0,
+            bd=0,
+        )
+        _draw_rounded_box(c, 0, 0, card_w, card_h, 12, pal["card"], border=pal["card_border"])
+
+        # Row 1: Status dot + Bold Primary Title + Age + Ack Pill
+        dot_core, dot_halo = pal["dot_off"], ""
+        if st == "running":
+            dot_core, dot_halo = pal["run"], pal["run_halo"]
+        elif st == "waiting":
+            dot_core, dot_halo = pal["wait"], pal["wait_halo"]
+        elif st == "error":
+            dot_core, dot_halo = pal["err"], pal["err_halo"]
+
+        if dot_halo:
+            c.create_oval(13, 13, 27, 27, fill=dot_halo, outline="")
+        c.create_oval(16, 16, 24, 24, fill=dot_core, outline="")
+
+        title_txt = str(s["title"])
+        max_title_chars = 30 if st == "waiting" else 38
+        if len(title_txt) > max_title_chars:
+            title_txt = title_txt[: max_title_chars - 2] + ".."
+
+        c.create_text(
+            34,
+            20,
+            text=title_txt,
+            fill=pal["text"] if st != "idle" else pal["text_sec"],
+            font=_ui_font(10, "bold" if st != "idle" else "normal"),
+            anchor="w",
+        )
+
+        # Right side of Row 1: Ack pill (for waiting) + quiet age
+        right_edge = card_w - 14
+        hitboxes: list[tuple[float, float, float, float, Any]] = []
+
+        if st == "waiting":
+            aw = 44
+            ax1 = right_edge - aw
+            ack_items = _draw_rounded_box(c, ax1, 10, right_edge, 30, 10, pal["wait_bg"], tag="ack_btn")
+            c.create_text((ax1 + right_edge) / 2, 20, text="Ack", fill=pal["wait_fg"], font=_ui_font(8, "bold"))
+            ts = float(s["updated_at"])
+            hitboxes.append((ax1, 8, right_edge, 32, lambda i=sid, t=ts: self._ack_one(i, t)))
+            c.tag_bind("ack_btn", "<Enter>", lambda _e, items=ack_items, col=pal["wait_bg_hover"]: [c.itemconfig(it, fill=col) for it in items])
+            c.tag_bind("ack_btn", "<Leave>", lambda _e, items=ack_items, col=pal["wait_bg"]: [c.itemconfig(it, fill=col) for it in items])
+            right_edge = ax1 - 8
+
+        age_txt = self._format_age(float(s.get("updated_at", 0.0)), server_time)
+        age_id = c.create_text(right_edge, 20, text=age_txt, fill=pal["dim"], font=_ui_font(8), anchor="e")
+        self._age_items[sid] = (c, age_id)
+
+        # Row 2: Clean Summary (2-line wrap)
+        c.create_text(
+            34,
+            37,
+            text=prog_txt,
+            fill=pal["text_sec"] if st != "idle" else pal["muted"],
+            font=_ui_font(8),
+            anchor="nw",
+            width=card_w - 48,
+        )
+
+        # Optional Row 3: Inline NEXT Note
+        meta_y = 37 + summary_h + 12
+        if show_note:
+            ny = 37 + summary_h + 2
+            _draw_rounded_box(c, 34, ny, card_w - 14, ny + 24, 7, pal["input_bg"])
+            c.create_text(44, ny + 12, text="NEXT", fill=pal["accent_fg"], font=_ui_font(7, "bold"), anchor="w")
+            if sid in self._open_notes:
+                var = tk.StringVar(value=note_val)
+                entry = tk.Entry(
+                    c,
+                    textvariable=var,
+                    bg=pal["input_bg"],
+                    fg=pal["text"],
+                    insertbackground=pal["text"],
+                    relief="flat",
+                    bd=0,
+                    font=_ui_font(8),
+                )
+                self._note_widgets.add(entry)
+                c.create_window(76, ny + 12, window=entry, anchor="w", width=card_w - 100, height=18)
+                entry.bind("<Return>", lambda _e, i=sid, v=var: self._save_note(i, v.get()))
+                entry.bind("<FocusOut>", lambda _e, i=sid, v=var: self._save_note(i, v.get()))
+                entry.focus_set()
+            else:
+                disp_note = note_val if len(note_val) <= 48 else note_val[:46] + ".."
+                c.create_text(76, ny + 12, text=disp_note, fill=pal["text"], font=_ui_font(8), anchor="w")
+                hitboxes.append((34, ny, card_w - 14, ny + 24, lambda i=sid: self._open_note_editor(i)))
+            meta_y = ny + 38
+
+        # Bottom Meta Pills (left) & Compact Actions (right)
+        mx = 34
+        src_name = SOURCE_LABELS.get(str(s.get("source", "")), str(s.get("source", "")))
+        src_w = max(36, len(src_name) * 6 + 14)
+        _draw_rounded_box(c, mx, meta_y - 9, mx + src_w, meta_y + 9, 9, pal["control"])
+        c.create_text(mx + src_w / 2, meta_y, text=src_name, fill=pal["muted"], font=_ui_font(7, "bold"))
+        mx += src_w + 6
+
+        if s.get("overdue"):
+            ov_txt = f"{stale_min}m+"
+            ov_w = max(34, len(ov_txt) * 6 + 12)
+            _draw_rounded_box(c, mx, meta_y - 9, mx + ov_w, meta_y + 9, 9, pal["wait_bg"])
+            c.create_text(mx + ov_w / 2, meta_y, text=ov_txt, fill=pal["wait_fg"], font=_ui_font(7, "bold"))
+            mx += ov_w + 6
+
+        if s.get("pinned"):
+            _draw_rounded_box(c, mx, meta_y - 9, mx + 36, meta_y + 9, 9, pal["accent_bg"])
+            c.create_text(mx + 18, meta_y, text="Pinned", fill=pal["accent_fg"], font=_ui_font(7, "bold"))
+            mx += 42
+
+        meta = s.get("meta") or {}
+        if meta.get("cost_usd") is not None:
+            cost_txt = f"${float(meta['cost_usd']):.2f}"
+            cw = max(36, len(cost_txt) * 6 + 12)
+            _draw_rounded_box(c, mx, meta_y - 9, mx + cw, meta_y + 9, 9, pal["control"])
+            c.create_text(mx + cw / 2, meta_y, text=cost_txt, fill=pal["muted"], font=_ui_font(7))
+
+        # Subtle right-aligned action links
+        actions: list[tuple[str, Any]] = [
+            ("Show" if s.get("hidden") else "Hide", lambda i=sid: self._toggle_hide(i)),
+        ]
+        if s.get("workspace_path"):
+            actions.append(("Open", lambda wp=str(s["workspace_path"]): _open_folder(wp)))
+        actions.append(("Copy", lambda i=sid, t=str(s["title"]): self._copy_handoff(i, t)))
+        actions.append(("Note", lambda i=sid: self._open_note_editor(i)))
+        actions.append(("Unpin" if s.get("pinned") else "Pin", lambda i=sid: self._toggle_pin(i)))
+
+        ax = card_w - 14
+        for idx, (alabel, acb) in enumerate(actions):
+            aw = len(alabel) * 6 + 10
+            ax1 = ax - aw
+            tag = f"act_{idx}"
+            txt_id = c.create_text((ax1 + ax) / 2, meta_y, text=alabel, fill=pal["dim"], font=_ui_font(8), tags=(tag,))
+            hitboxes.append((ax1, meta_y - 10, ax, meta_y + 10, acb))
+            c.tag_bind(tag, "<Enter>", lambda _e, tid=txt_id: c.itemconfig(tid, fill=self._pal()["text"]))
+            c.tag_bind(tag, "<Leave>", lambda _e, tid=txt_id: c.itemconfig(tid, fill=self._pal()["dim"]))
+            ax = ax1 - 4
+
+        def _on_card_click(ev: tk.Event[Any]) -> None:
+            for hx1, hy1, hx2, hy2, hcb in hitboxes:
+                if hx1 <= ev.x <= hx2 and hy1 <= ev.y <= hy2:
+                    hcb()
+                    return
+
+        def _on_card_motion(ev: tk.Event[Any]) -> None:
+            over = any(hx1 <= ev.x <= hx2 and hy1 <= ev.y <= hy2 for hx1, hy1, hx2, hy2, _ in hitboxes)
+            c.config(cursor="hand2" if over else "")
+
+        c.bind("<Button-1>", _on_card_click)
+        c.bind("<Motion>", _on_card_motion)
+        c.bind("<Button-3>", self._show_menu)
+        return c
 
     def _render_cards(self, snap: dict[str, Any]) -> None:
         try:
@@ -1063,16 +1293,19 @@ class FloatingHud:
         except Exception:
             pass
 
-        sessions = self._filtered_sessions(snap.get("sessions", []))
+        all_filtered = self._filtered_sessions(snap.get("sessions", []))
+        cap = len(all_filtered) if self._show_all_cards else self.MAX_CARDS_DEFAULT
+        sessions = all_filtered[:cap]
+        hidden_overflow = max(0, len(all_filtered) - len(sessions))
         server_time = float(snap.get("server_time", 0.0))
         stale_min = int(snap.get("settings", {}).get("stale_minutes", 15))
 
-        # Structure signature intentionally excludes volatile age strings to avoid rebuilding cards every second
         sig = (
             self.theme,
             self.status_filter,
             self.source_filter,
             self.show_hidden,
+            self._show_all_cards,
             tuple(sorted(self._open_notes)),
             tuple(
                 (
@@ -1087,191 +1320,66 @@ class FloatingHud:
                 )
                 for s in sessions
             ),
+            hidden_overflow,
         )
         if sig == self._last_cards_sig:
-            # In-place update for age labels only (zero flicker!)
             for s in sessions:
-                lbl = self._age_labels.get(s["id"])
-                if lbl is not None:
+                pair = self._age_items.get(s["id"])
+                if pair is not None:
+                    canvas_ref, item_id = pair
                     new_age = self._format_age(float(s.get("updated_at", 0.0)), server_time)
-                    if lbl.cget("text") != new_age:
-                        lbl.config(text=new_age)
+                    if canvas_ref.itemcget(item_id, "text") != new_age:
+                        canvas_ref.itemconfig(item_id, text=new_age)
             return
         self._last_cards_sig = sig
 
         self._note_widgets.clear()
-        self._age_labels.clear()
+        self._age_items.clear()
         for child in self.cards_frame.winfo_children():
             child.destroy()
 
         pal = self._pal()
         if not sessions:
-            empty = tk.Label(
+            tk.Label(
                 self.cards_frame,
                 text="All clear. No matching active contexts.",
                 fg=pal["muted"],
                 bg=pal["panel"],
                 font=_ui_font(9),
-                pady=36,
-            )
-            empty.pack(fill="x")
+                pady=44,
+            ).pack(fill="x")
             return
 
         for s in sessions:
-            sid = s["id"]
-            st = s["status"]
-            card = tk.Frame(
-                self.cards_frame,
-                bg=pal["card"],
-                highlightbackground=pal["divider"],
-                highlightthickness=1,
-                padx=10,
-                pady=8,
-            )
-            card.pack(fill="x", pady=(0, 6))
+            card = self._build_rounded_card(s, server_time, stale_min)
+            card.pack(pady=(0, 8))
 
-            top = tk.Frame(card, bg=pal["card"])
-            top.pack(fill="x")
+        if hidden_overflow > 0:
+            more = tk.Canvas(self.cards_frame, width=180, height=30, bg=pal["panel"], highlightthickness=0, cursor="hand2")
+            _draw_rounded_box(more, 10, 2, 170, 28, 13, pal["control"])
+            more.create_text(90, 15, text=f"Show {hidden_overflow} more", fill=pal["text_sec"], font=_ui_font(8, "bold"))
+            more.bind("<Button-1>", lambda _e: self._expand_card_cap())
+            more.pack(pady=(2, 8))
 
-            dot_col = pal["dot_off"]
-            if st == "running":
-                dot_col = pal["run"]
-            elif st == "waiting":
-                dot_col = pal["wait"]
-            elif st == "error":
-                dot_col = pal["err"]
+    def _expand_card_cap(self) -> None:
+        self._show_all_cards = True
+        self._last_cards_sig = None
+        self._refresh(schedule_next=False, force=True)
 
-            dot = tk.Canvas(top, width=10, height=10, bg=pal["card"], highlightthickness=0)
-            dot.create_oval(1, 1, 9, 9, fill=dot_col, outline="")
-            dot.pack(side="left", padx=(0, 6), pady=4)
+    def _refresh(self, schedule_next: bool = True, force: bool = False) -> None:
+        ver = self.engine.get_snapshot_version()
+        minute_bucket = int(self.engine.get_snapshot(copy_data=False).get("server_time", 0.0) // 60)
 
-            title_txt = str(s["title"])
-            if len(title_txt) > 32:
-                title_txt = title_txt[:30] + ".."
-            tk.Label(
-                top,
-                text=title_txt,
-                fg=pal["text"] if st != "idle" else pal["text_sec"],
-                bg=pal["card"],
-                font=_ui_font(9, "bold" if st != "idle" else "normal"),
-                anchor="w",
-            ).pack(side="left")
+        # Ultra-fast path: nothing changed since last 1s tick -> skip all UI work (<0.01ms)
+        if not force and ver == self._last_snapshot_version and minute_bucket == self._last_minute_bucket:
+            if schedule_next:
+                self._refresh_job = self.root.after(1000, self._refresh)
+            return
 
-            src_name = SOURCE_LABELS.get(str(s.get("source", "")), str(s.get("source", "")))
-            tk.Label(
-                top,
-                text=src_name,
-                fg=pal["muted"],
-                bg=pal["control"],
-                font=_ui_font(7, "bold"),
-                padx=5,
-                pady=1,
-            ).pack(side="left", padx=(6, 0))
+        self._last_snapshot_version = ver
+        self._last_minute_bucket = minute_bucket
+        snap = self.engine.get_snapshot(copy_data=False)
 
-            if s.get("overdue"):
-                tk.Label(
-                    top,
-                    text=f"{stale_min}m+",
-                    fg=pal["wait_fg"],
-                    bg=pal["wait_bg"],
-                    font=_ui_font(7, "bold"),
-                    padx=5,
-                    pady=1,
-                ).pack(side="left", padx=(4, 0))
-
-            if s.get("pinned"):
-                tk.Label(
-                    top,
-                    text="PIN",
-                    fg=pal["accent_fg"],
-                    bg=pal["accent_bg"],
-                    font=_ui_font(7, "bold"),
-                    padx=5,
-                    pady=1,
-                ).pack(side="left", padx=(4, 0))
-
-            if st == "waiting":
-                ack_btn = tk.Label(
-                    top,
-                    text="Ack",
-                    fg=pal["wait_fg"],
-                    bg=pal["wait_bg"],
-                    font=_ui_font(8, "bold"),
-                    padx=8,
-                    pady=1,
-                    cursor="hand2",
-                )
-                ack_btn.pack(side="right", padx=(4, 0))
-                ack_btn.bind("<Button-1>", lambda _e, i=sid, ts=float(s["updated_at"]): self._ack_one(i, ts))
-
-            age_txt = self._format_age(float(s.get("updated_at", 0.0)), server_time)
-            age_lbl = tk.Label(top, text=age_txt, fg=pal["dim"], bg=pal["card"], font=_ui_font(8))
-            age_lbl.pack(side="right", padx=(4, 2))
-            self._age_labels[sid] = age_lbl
-
-            prog_txt = str(s.get("progress") or "-")
-            tk.Label(
-                card,
-                text=prog_txt,
-                fg=pal["muted"],
-                bg=pal["card"],
-                font=_ui_font(8),
-                anchor="w",
-                justify="left",
-                wraplength=396,
-            ).pack(fill="x", padx=(16, 0), pady=(3, 0))
-
-            note_val = str(s.get("note") or "")
-            if note_val or sid in self._open_notes:
-                note_row = tk.Frame(card, bg=pal["card"])
-                note_row.pack(fill="x", padx=(16, 0), pady=(5, 0))
-                tk.Label(note_row, text="NEXT", fg=pal["accent_fg"], bg=pal["card"], font=_ui_font(7, "bold")).pack(side="left", padx=(0, 6))
-                var = tk.StringVar(value=note_val)
-                entry = tk.Entry(
-                    note_row,
-                    textvariable=var,
-                    bg=pal["input_bg"],
-                    fg=pal["text"],
-                    insertbackground=pal["text"],
-                    relief="flat",
-                    bd=4,
-                    font=_ui_font(8),
-                )
-                entry.pack(side="left", fill="x", expand=True)
-                self._note_widgets.add(entry)
-                entry.bind("<Return>", lambda _e, i=sid, v=var: self._save_note(i, v.get()))
-                entry.bind("<FocusOut>", lambda _e, i=sid, v=var: self._save_note(i, v.get()))
-                if sid in self._open_notes and not note_val:
-                    entry.focus_set()
-
-            acts = tk.Frame(card, bg=pal["card"])
-            acts.pack(fill="x", padx=(14, 0), pady=(5, 0))
-
-            def _add_act(txt: str, cb: Any) -> None:
-                lbl = tk.Label(
-                    acts,
-                    text=txt,
-                    fg=pal["dim"],
-                    bg=pal["card"],
-                    font=_ui_font(8),
-                    padx=5,
-                    pady=1,
-                    cursor="hand2",
-                )
-                lbl.pack(side="left", padx=(0, 4))
-                lbl.bind("<Button-1>", lambda _e, fn=cb: fn())
-                lbl.bind("<Enter>", lambda _e, w=lbl: w.config(fg=self._pal()["text"], bg=self._pal()["control"]))
-                lbl.bind("<Leave>", lambda _e, w=lbl: w.config(fg=self._pal()["dim"], bg=self._pal()["card"]))
-
-            _add_act("Unpin" if s.get("pinned") else "Pin", lambda i=sid: self._toggle_pin(i))
-            _add_act("Note", lambda i=sid: self._open_note_editor(i))
-            _add_act("Copy", lambda i=sid, t=str(s["title"]): self._copy_handoff(i, t))
-            if s.get("workspace_path"):
-                _add_act("Open", lambda wp=str(s["workspace_path"]): _open_folder(wp))
-            _add_act("Show" if s.get("hidden") else "Hide", lambda i=sid: self._toggle_hide(i))
-
-    def _refresh(self, schedule_next: bool = True) -> None:
-        snap = self.engine.get_snapshot()
         counts = snap.get("counts", {})
         run_n = int(counts.get("running", 0))
         wait_n = int(counts.get("waiting", 0))

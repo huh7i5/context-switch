@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "context-switch"
-version = "0.3.1"
+version = "0.3.2"
 description = "Minimalist local-first desktop HUD and real-time session monitor for parallel AI coding contexts."
 readme = "README.md"
 license = { file = "LICENSE" }

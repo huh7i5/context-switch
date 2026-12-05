@@ -51,11 +51,16 @@ class EngineAndServerTests(unittest.TestCase):
             t0 = 10000.0
             engine.poll_once(now=t0, allow_alerts=False)
 
-            # Webhook enters RUNNING
+            # Webhook enters RUNNING (version increments on real change, stays steady on identical poll)
+            v0 = engine.get_snapshot_version()
             engine.ingest_webhook(
                 {"id": "job1", "title": "Build API", "status": STATUS_RUNNING, "progress": "Compiling"},
                 now=t0 + 1,
             )
+            v1 = engine.get_snapshot_version()
+            self.assertGreater(v1, v0)
+            engine.poll_once(now=t0 + 2, allow_alerts=False)
+            self.assertEqual(engine.get_snapshot_version(), v1)
             self.assertEqual(len(notifier.calls), 0)
 
             # Webhook transitions RUNNING -> WAITING: triggers 1 alert

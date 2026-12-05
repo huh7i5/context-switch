@@ -65,6 +65,8 @@ class AntigravityWatcher:
         self.root = Path(root) if root else default_antigravity_root()
         self.max_scan = max_scan
         self._cache: dict[str, tuple[float, int, SessionSnapshot]] = {}
+        self._last_root_mtime_ns: int | None = None
+        self._known_paths: list[tuple[str, Path, Path]] = []
 
     def scan(
         self,
@@ -79,20 +81,37 @@ class AntigravityWatcher:
         candidates: list[tuple[float, int, str, Path, Path]] = []
 
         try:
-            with os.scandir(self.root) as it:
-                for entry in it:
-                    if not entry.is_dir(follow_symlinks=False):
-                        continue
-                    conv_id = entry.name
-                    conv_dir = Path(entry.path)
-                    log_path = conv_dir / ".system_generated" / "logs" / "transcript.jsonl"
-                    try:
-                        st = os.stat(log_path)
-                    except OSError:
-                        continue
-                    candidates.append((st.st_mtime, st.st_size, conv_id, conv_dir, log_path))
+            root_mtime_ns = os.stat(self.root).st_mtime_ns
         except OSError:
             return []
+
+        if self._last_root_mtime_ns == root_mtime_ns and self._known_paths:
+            for conv_id, conv_dir, log_path in self._known_paths:
+                try:
+                    st = os.stat(log_path)
+                except OSError:
+                    continue
+                candidates.append((st.st_mtime, st.st_size, conv_id, conv_dir, log_path))
+        else:
+            known: list[tuple[str, Path, Path]] = []
+            try:
+                with os.scandir(self.root) as it:
+                    for entry in it:
+                        if not entry.is_dir(follow_symlinks=False):
+                            continue
+                        conv_id = entry.name
+                        conv_dir = Path(entry.path)
+                        log_path = conv_dir / ".system_generated" / "logs" / "transcript.jsonl"
+                        try:
+                            st = os.stat(log_path)
+                        except OSError:
+                            continue
+                        known.append((conv_id, conv_dir, log_path))
+                        candidates.append((st.st_mtime, st.st_size, conv_id, conv_dir, log_path))
+            except OSError:
+                return []
+            self._known_paths = known
+            self._last_root_mtime_ns = root_mtime_ns
 
         candidates.sort(key=lambda x: x[0], reverse=True)
         selected: list[tuple[float, int, str, Path, Path]] = []
@@ -118,6 +137,9 @@ class AntigravityWatcher:
                 self._cache[sid] = (mtime, size, snap)
                 snap = self._refresh_time_status(snap, now)
             results.append(snap)
+        if len(self._cache) > self.max_scan * 2:
+            active_sids = {f"antigravity:{item[2]}" for item in selected}
+            self._cache = {k: v for k, v in self._cache.items() if k in active_sids}
         return results
 
     def _refresh_time_status(self, snap: SessionSnapshot, now: float) -> SessionSnapshot:
@@ -127,6 +149,8 @@ class AntigravityWatcher:
             status = STATUS_WAITING if snap.meta.get("has_reply") else STATUS_IDLE
         elif status == STATUS_WAITING and age > 10800:
             status = STATUS_IDLE
+        if status == snap.status:
+            return snap
         return SessionSnapshot(
             id=snap.id,
             title=snap.title,
@@ -135,7 +159,7 @@ class AntigravityWatcher:
             progress=snap.progress,
             updated_at=snap.updated_at,
             workspace_path=snap.workspace_path,
-            meta=dict(snap.meta),
+            meta=snap.meta,
             is_subagent=snap.is_subagent,
         )
 
