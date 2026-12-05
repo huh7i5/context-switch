@@ -6,7 +6,7 @@ import copy
 import queue
 import threading
 import time
-from typing import Any
+from typing import Any, Callable
 
 from .models import (
     STATUS_ERROR,
@@ -62,6 +62,8 @@ class ContextEngine:
             "server_time": time.time(),
         }
         self._subscribers: list[queue.Queue[dict[str, Any]]] = []
+        self._has_hud = False
+        self._hud_wake_callbacks: list[Callable[[], None]] = []
         self._stop_event = threading.Event()
         self._thread: threading.Thread | None = None
 
@@ -97,6 +99,32 @@ class ContextEngine:
     def unsubscribe(self, q: queue.Queue[dict[str, Any]]) -> None:
         with self._lock:
             self._subscribers = [sub for sub in self._subscribers if sub is not q]
+
+    def set_has_hud(self, active: bool) -> None:
+        with self._lock:
+            self._has_hud = bool(active)
+
+    def has_hud(self) -> bool:
+        with self._lock:
+            return self._has_hud
+
+    def register_hud_wake(self, callback: Callable[[], None]) -> None:
+        with self._lock:
+            if callback not in self._hud_wake_callbacks:
+                self._hud_wake_callbacks.append(callback)
+
+    def request_hud_show(self) -> bool:
+        with self._lock:
+            active = self._has_hud
+            callbacks = list(self._hud_wake_callbacks)
+        if not active:
+            return False
+        for cb in callbacks:
+            try:
+                cb()
+            except Exception:
+                continue
+        return True
 
     def _broadcast(self, event_type: str, data: dict[str, Any]) -> None:
         msg = {"event": event_type, "data": data}

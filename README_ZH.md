@@ -11,9 +11,9 @@
 
 同时开着多个 AI 编程对话与项目时，很容易忘记哪个线程还在运行、哪个已经完成在等你确认、或者切回来时忘了下一步要改什么。ContextSwitch 以零第三方依赖的方式监听本机主流 Agent 会话状态，通过桌面置顶悬浮条与浏览器驾驶舱提供即时提醒与轻量交接记录。
 
-![ContextSwitch Web 驾驶舱预览](docs/assets/cockpit-demo.png)
+![ContextSwitch 桌面置顶悬浮插件预览](docs/assets/hud-demo.png)
 
-![ContextSwitch 桌面置顶悬浮条预览](docs/assets/hud-demo.png)
+![ContextSwitch Web 驾驶舱预览](docs/assets/cockpit-demo.png)
 
 ## 为什么需要 ContextSwitch？
 
@@ -29,7 +29,7 @@
   - **Codex CLI**：增量读取 `~/.codex/sessions/**/*.jsonl`，识别工具运行与 `task_complete` 摘要。
   - **本地 Git 仓库**：一键添加本地项目目录，实时显示分支名、未提交修改数与最新提交。
   - **通用 Webhook / CLI 通知**：通过 `POST /api/events` 或命令行 `notify` 接入任意自定义脚本或 Hook。
-- **桌面置顶悬浮条（Floating HUD）**：仅 `396 x 36` 像素的无边框深空磨砂胶囊悬浮条（Windows 11 原生圆角），实时展示 `RUN` / `WAIT` 数量与当前最需关注的会话名，支持右键菜单快捷操作（全部已读、声音开关、置顶切换）。
+- **桌面置顶悬浮插件（可收起胶囊 ↔ 展开卡片面板）**：启动即直接悬浮在桌面顶层，**不会强制弹出浏览器网页**。支持在 `424 x 38` 像素极简胶囊条与 `468 x 520` 像素完整桌面悬浮卡片间一键切换，内置浅色/深色外观切换、状态筛选、`Ack` / `Ack All`、`Pin`、内联 `NEXT` 便签、交接摘要一键复制、原生 `+Repo` 文件夹选择器与窗口位置记忆。
 - **深浅双色苹果视觉主题**：默认深空曜石磨砂主题，支持顶栏一键切换浅色极简模式并记住偏好。
 - **状态翻转与超时催办提醒**：当任意 `RUNNING` 会话转为 `WAITING` 时自动响起提示音并触发桌面/浏览器通知（Windows 下通过浏览器通知与进程内提示音实现，不拉起隐藏 PowerShell 子进程）；超过设定分钟数（默认 `15` 分钟）未点击 `Ack` 自动标记超时提醒。
 - **单行断点便签与交接摘要**：随时记录一行 `NEXT` 下一步备注，或一键复制结构化上下文摘要粘贴到新对话。
@@ -55,10 +55,10 @@
 ### 下载桌面安装包（免 Python 环境，开箱即用）
 
 直接前往 [GitHub Releases](https://github.com/huh7i5/context-switch/releases) 下载：
-- **Windows 安装向导**：`ContextSwitch-Setup-0.2.0-win64.exe`（支持桌面快捷方式、可选开机自启与标准卸载）；
-- **便携压缩包**：`ContextSwitch-0.2.0-win64-portable.zip`（解压后双击 `ContextSwitch.exe` 直接运行，另有 macOS / Linux 归档）。
+- **Windows 安装向导**：`ContextSwitch-Setup-0.3.0-win64.exe`（支持桌面快捷方式、可选开机自启与标准卸载）；
+- **便携压缩包**：`ContextSwitch-0.3.0-win64-portable.zip`（解压后双击 `ContextSwitch.exe` 直接运行，另有 macOS / Linux 归档）。
 
-重复双击 `ContextSwitch.exe` 会自动唤醒已运行实例并打开驾驶舱页面，不会发生端口冲突崩溃。
+双击 `ContextSwitch.exe` 直接启动桌面悬浮插件（默认不弹网页，仅在浮窗内手动点击 `Web` 或传入 `--open` 时打开浏览器）；重复双击会自动唤醒并前置桌面悬浮插件。
 
 ### 直接源码运行
 
@@ -66,31 +66,31 @@
 git clone https://github.com/huh7i5/context-switch.git
 cd context-switch
 
-# 同时启动桌面悬浮条与浏览器驾驶舱（默认 http://127.0.0.1:4789）
-python -m context_switch --open
+# 直接启动桌面悬浮插件
+python -m context_switch
 ```
 
 ### 安装为本地命令
 
 ```bash
 pip install git+https://github.com/huh7i5/context-switch.git
-context-switch --open
+context-switch
 ```
 
 ### 常用启动参数
 
 ```bash
-# 仅启动 Web 驾驶舱（无桌面悬浮条）
+# 启动桌面悬浮插件的同时打开浏览器驾驶舱
+python -m context_switch --open
+
+# 仅启动 Web 驾驶舱（无桌面悬浮插件）
 python -m context_switch --web-only --open
 
 # 使用脱敏模拟数据预览效果
-python -m context_switch --demo --open
+python -m context_switch --demo
 
 # 指定自定义本地端口（默认 4789）
-python -m context_switch --port 4890 --open
-
-# 静默启动悬浮条（不自动弹窗）
-python -m context_switch --no-open
+python -m context_switch --port 4890
 ```
 
 Windows 源码用户也可直接双击 `start_context_switch.bat` 启动。

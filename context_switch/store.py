@@ -17,6 +17,13 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "poll_seconds": 2.0,
 }
 
+DEFAULT_HUD: dict[str, Any] = {
+    "expanded": True,
+    "theme": "dark",
+    "x": None,
+    "y": None,
+}
+
 
 def default_state_path() -> Path:
     return Path.home() / ".context-switch" / "state.json"
@@ -39,6 +46,7 @@ class StateStore:
             "custom_titles": {},
             "watched_repos": [],
             "settings": dict(DEFAULT_SETTINGS),
+            "hud": dict(DEFAULT_HUD),
         }
 
     def _load(self) -> dict[str, Any]:
@@ -59,6 +67,16 @@ class StateStore:
                 base[key] = dict(raw[key])
         if isinstance(raw.get("settings"), dict):
             base["settings"].update(raw["settings"])
+        if isinstance(raw.get("hud"), dict):
+            hud_in = raw["hud"]
+            if "expanded" in hud_in:
+                base["hud"]["expanded"] = bool(hud_in["expanded"])
+            if hud_in.get("theme") in ("dark", "light"):
+                base["hud"]["theme"] = str(hud_in["theme"])
+            for axis in ("x", "y"):
+                val = hud_in.get(axis)
+                if isinstance(val, int) and not isinstance(val, bool):
+                    base["hud"][axis] = val
         return base
 
     def _save_locked(self) -> None:
@@ -168,3 +186,20 @@ class StateStore:
                     pass
             self._save_locked()
             return dict(s)
+
+    def update_hud(self, patch: dict[str, Any]) -> dict[str, Any]:
+        with self._lock:
+            hud = self._data.setdefault("hud", dict(DEFAULT_HUD))
+            if "expanded" in patch:
+                hud["expanded"] = bool(patch["expanded"])
+            if patch.get("theme") in ("dark", "light"):
+                hud["theme"] = str(patch["theme"])
+            for axis in ("x", "y"):
+                if axis in patch:
+                    val = patch[axis]
+                    if val is None:
+                        hud[axis] = None
+                    elif isinstance(val, int) and not isinstance(val, bool):
+                        hud[axis] = val
+            self._save_locked()
+            return dict(hud)

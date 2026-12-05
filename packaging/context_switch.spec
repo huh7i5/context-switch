@@ -17,6 +17,7 @@ a = Analysis(
     hiddenimports=[
         "context_switch.hud",
         "tkinter",
+        "tkinter.filedialog",
         "tkinter.messagebox",
     ],
     hookspath=[],

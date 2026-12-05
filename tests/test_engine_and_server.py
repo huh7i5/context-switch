@@ -162,23 +162,46 @@ class EngineAndServerTests(unittest.TestCase):
     def test_single_instance_probe_and_frozen_web_dir(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
-            # 1. Existing server detected via health probe wakes browser instead of crashing
+            # 1. Existing HUD server wakes desktop widget without popping open a browser
             engine, _ = self._build_empty_engine(tmp_path)
+            woken_calls: list[bool] = []
+            engine.register_hud_wake(lambda: woken_calls.append(True))
+            engine.set_has_hud(True)
+
             srv = create_server(engine, host="127.0.0.1", port=0)
             port = srv.server_address[1]
             t = threading.Thread(target=srv.serve_forever, daemon=True)
             t.start()
             try:
-                self.assertTrue(cli_main._is_context_switch_running(port))
+                self.assertEqual(cli_main._probe_existing_instance(port), "hud")
+                with mock.patch("context_switch.__main__.webbrowser.open") as mock_open:
+                    rc = cli_main.main(["--port", str(port)])
+                    self.assertEqual(rc, 0)
+                    self.assertEqual(woken_calls, [True])
+                    mock_open.assert_not_called()
+
+                # Explicit --open still opens browser when requested
                 with mock.patch("context_switch.__main__.webbrowser.open") as mock_open:
                     rc = cli_main.main(["--port", str(port), "--open"])
                     self.assertEqual(rc, 0)
                     mock_open.assert_called_once_with(f"http://127.0.0.1:{port}")
+
+                # Headless server (has_hud=False) allows HUD launch on fallback ephemeral port
+                engine.set_has_hud(False)
+                self.assertEqual(cli_main._probe_existing_instance(port), "headless")
             finally:
                 srv.shutdown()
                 srv.server_close()
 
-            # 2. _ensure_stdio recovers gracefully when stdout/stderr are None
+            # 2. StateStore persists desktop HUD coordinates, expanded state, and theme
+            store_path = tmp_path / "hud_state.json"
+            s1 = StateStore(store_path)
+            s1.update_hud({"expanded": False, "theme": "light", "x": 240, "y": 32})
+            s2 = StateStore(store_path)
+            hud_cfg = s2.snapshot()["hud"]
+            self.assertEqual(hud_cfg, {"expanded": False, "theme": "light", "x": 240, "y": 32})
+
+            # 3. _ensure_stdio recovers gracefully when stdout/stderr are None
             orig_out, orig_err = sys.stdout, sys.stderr
             try:
                 sys.stdout = None  # type: ignore[assignment]
@@ -195,7 +218,7 @@ class EngineAndServerTests(unittest.TestCase):
                 if created is not None and isinstance(created, io.TextIOWrapper):
                     created.close()
 
-            # 3. _resolve_web_dir falls back to _MEIPASS bundle path when local web dir absent
+            # 4. _resolve_web_dir falls back to _MEIPASS bundle path when local web dir absent
             fake_meipass = tmp_path / "bundle"
             (fake_meipass / "context_switch" / "web").mkdir(parents=True)
             with mock.patch.object(server_mod, "__file__", str(tmp_path / "missing" / "server.py")):

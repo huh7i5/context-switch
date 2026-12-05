@@ -1,4 +1,4 @@
-"""CLI entrypoint for ContextSwitch (server + floating HUD or headless/notify)."""
+"""CLI entrypoint for ContextSwitch (desktop floating widget + local cockpit server)."""
 
 from __future__ import annotations
 
@@ -38,18 +38,38 @@ def _ensure_stdio(log_path: Path | None = None) -> None:
             sys.stderr = stream
 
 
-def _is_context_switch_running(port: int, timeout: float = 0.8) -> bool:
-    """Probe localhost without system proxy to detect an existing ContextSwitch server."""
+def _probe_existing_instance(port: int, timeout: float = 0.8) -> str:
+    """Return 'hud', 'headless', or 'none' for an existing local ContextSwitch server."""
     if port <= 0:
-        return False
+        return "none"
     url = f"http://127.0.0.1:{port}/api/health"
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     try:
         with opener.open(url, timeout=timeout) as resp:
             if resp.status != 200:
+                return "none"
+            data = json.loads(resp.read().decode("utf-8"))
+            if not (isinstance(data, dict) and data.get("ok")):
+                return "none"
+            return "hud" if data.get("has_hud") else "headless"
+    except Exception:
+        return "none"
+
+
+def _is_context_switch_running(port: int, timeout: float = 0.8) -> bool:
+    return _probe_existing_instance(port, timeout=timeout) != "none"
+
+
+def _wake_existing_hud(port: int, timeout: float = 1.2) -> bool:
+    url = f"http://127.0.0.1:{port}/api/hud/show"
+    req = urllib.request.Request(url, data=b"{}", headers={"Content-Type": "application/json"}, method="POST")
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    try:
+        with opener.open(req, timeout=timeout) as resp:
+            if resp.status != 200:
                 return False
             data = json.loads(resp.read().decode("utf-8"))
-            return bool(isinstance(data, dict) and data.get("ok"))
+            return bool(isinstance(data, dict) and data.get("woken"))
     except Exception:
         return False
 
@@ -101,7 +121,7 @@ def main(argv: list[str] | None = None) -> int:
     _ensure_stdio()
     parser = argparse.ArgumentParser(
         prog="context-switch",
-        description="Real-time multi-context monitor and desktop HUD for AI coding agents.",
+        description="Real-time multi-context monitor and desktop floating widget for AI coding agents.",
     )
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     subparsers = parser.add_subparsers(dest="command")
@@ -116,29 +136,46 @@ def main(argv: list[str] | None = None) -> int:
     notify_p.add_argument("--port", type=int, default=4789, help="Server port (default: 4789)")
 
     parser.add_argument("--port", type=int, default=4789, help="Local HTTP port (default: 4789)")
-    parser.add_argument("--web-only", action="store_true", help="Run without desktop floating HUD")
+    parser.add_argument("--web-only", action="store_true", help="Run without desktop floating widget")
     parser.add_argument("--demo", action="store_true", help="Use sanitized mock sessions for demo")
-    parser.add_argument("--open", action="store_true", help="Open web dashboard in browser on start")
+    parser.add_argument("--open", action="store_true", help="Also open web dashboard in browser")
     parser.add_argument("--no-open", action="store_true", help="Do not open web dashboard automatically")
 
     args = parser.parse_args(argv)
     if args.command == "notify":
         return _run_notify(args)
 
-    should_open = (args.open or getattr(sys, "frozen", False)) and not args.no_open
+    should_open = bool(args.open) and not args.no_open
+    existing = _probe_existing_instance(args.port)
+    bind_port = args.port
 
-    if _is_context_switch_running(args.port):
+    if existing == "hud":
         url = f"http://127.0.0.1:{args.port}"
-        print(f"ContextSwitch already running on {url}")
-        if should_open:
-            webbrowser.open(url)
-        return 0
+        if args.web_only:
+            if should_open:
+                webbrowser.open(url)
+            return 0
+        if _wake_existing_hud(args.port):
+            print(f"ContextSwitch floating widget woken on {url}")
+            if should_open:
+                webbrowser.open(url)
+            return 0
+    elif existing == "headless":
+        if args.web_only:
+            url = f"http://127.0.0.1:{args.port}"
+            print(f"ContextSwitch web server already running on {url}")
+            if should_open:
+                webbrowser.open(url)
+            return 0
+        # Old or --web-only server holds args.port without a desktop HUD; bind an ephemeral port
+        # so the desktop floating widget still launches cleanly without hijacking into a webpage.
+        bind_port = 0
 
     engine = ContextEngine(demo_mode=args.demo)
     try:
-        server = create_server(engine, host="127.0.0.1", port=args.port)
+        server = create_server(engine, host="127.0.0.1", port=bind_port)
     except OSError as exc:
-        _show_port_error(args.port, exc)
+        _show_port_error(bind_port, exc)
         return 1
 
     engine.start()
@@ -167,10 +204,13 @@ def main(argv: list[str] | None = None) -> int:
         from .hud import FloatingHud
 
         hud = FloatingHud(engine, url=url)
+        engine.register_hud_wake(hud.request_wake)
+        engine.set_has_hud(True)
         hud.run()
     except KeyboardInterrupt:
         pass
     finally:
+        engine.set_has_hud(False)
         server.shutdown()
         server.server_close()
         engine.stop()

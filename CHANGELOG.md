@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-05
+
+### Added
+- Native Apple-style expandable Desktop Floating Widget in `FloatingHud` (`468 x 520` px expanded popover card and `424 x 38` px compact capsule), supporting direct in-widget `Ack`, `Ack All`, `Pin`, inline `NEXT` notes, handoff clipboard copy, local folder open, native folder picker (`+Repo`), `Prefs` controls, and Light/Dark theme switching without opening a browser.
+- Persisted `hud` state (`expanded`, `theme`, `x`, `y`) in `~/.context-switch/state.json`.
+- `POST /api/hud/show` endpoint and `has_hud` reporting in `GET /api/health` for true desktop widget wake-on-relaunch.
+
+### Changed
+- Desktop-first launch: running `ContextSwitch.exe`, `python -m context_switch`, or `start_context_switch.bat` launches the always-on-top Desktop Floating Widget directly without forcing a browser tab open (`--open` remains available for users who want the browser cockpit).
+- When an older or `--web-only` server occupies the default port (`has_hud: false`), desktop mode automatically binds an ephemeral port so the Desktop Floating Widget still launches reliably.
+
 ## [0.2.0] - 2026-12-05
 
 ### Added

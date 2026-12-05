@@ -109,7 +109,7 @@ def create_server(engine: ContextEngine, host: str = "127.0.0.1", port: int = 47
                 self._serve_static(path.lstrip("/"))
                 return
             if path == "/api/health":
-                self._send_json(HTTPStatus.OK, {"ok": True})
+                self._send_json(HTTPStatus.OK, {"ok": True, "has_hud": engine.has_hud()})
                 return
             if path == "/api/sessions":
                 self._send_json(HTTPStatus.OK, engine.get_snapshot())
@@ -168,6 +168,14 @@ def create_server(engine: ContextEngine, host: str = "127.0.0.1", port: int = 47
                 settings = engine.store.update_settings(body)
                 snap = engine.poll_once(allow_alerts=False)
                 self._send_json(HTTPStatus.OK, {"settings": settings, "snapshot": snap})
+                return
+
+            if path == "/api/hud/show":
+                woken = engine.request_hud_show()
+                if not woken:
+                    self._send_json(HTTPStatus.NOT_FOUND, {"ok": False, "woken": False, "error": "No active desktop HUD"})
+                    return
+                self._send_json(HTTPStatus.OK, {"ok": True, "woken": True})
                 return
 
             if path.startswith("/api/sessions/"):
