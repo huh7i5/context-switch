@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import ctypes
 import platform
+import sys
 import tkinter as tk
 import webbrowser
+from pathlib import Path
 from typing import Any
 
 from .engine import ContextEngine
@@ -17,6 +19,20 @@ def _ui_font(size: int, weight: str = "normal") -> tuple[str, int, str] | tuple[
     return (family, size, weight) if weight != "normal" else (family, size)
 
 
+def _resolve_icon_path() -> Path | None:
+    candidates = [
+        Path(__file__).resolve().parent.parent / "packaging" / "assets" / "context-switch.ico",
+    ]
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        base = Path(meipass)
+        candidates.extend([base / "packaging" / "assets" / "context-switch.ico", base / "context-switch.ico"])
+    for cand in candidates:
+        if cand.is_file():
+            return cand
+    return None
+
+
 class FloatingHud:
     """Compact frameless always-on-top capsule status bar mirroring ContextEngine live state."""
 
@@ -24,6 +40,14 @@ class FloatingHud:
         self.engine = engine
         self.url = url
         self.root = tk.Tk()
+        self.root.title("ContextSwitch")
+        if platform.system() == "Windows":
+            icon_path = _resolve_icon_path()
+            if icon_path is not None:
+                try:
+                    self.root.iconbitmap(default=str(icon_path))
+                except Exception:
+                    pass
         self.root.overrideredirect(True)
         self.topmost = True
         self.root.attributes("-topmost", True)

@@ -6,8 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-05
+
 ### Added
-- Cross-platform GitHub Actions CI workflow (`.github/workflows/ci.yml`) testing Python 3.10 through 3.13 across Ubuntu, Windows, and macOS, including zero-dependency enforcement and `--demo` HTTP smoke checks.
+- Cross-platform GitHub Actions CI workflow (`.github/workflows/ci.yml`) and tag-driven GitHub Release packaging workflow (`.github/workflows/release.yml`).
+- Windows standalone packaging suite under `packaging/` (`generate_icon.py`, `context_switch.spec`, `build_windows.py`, `installer.iss`) producing `ContextSwitch-Setup-0.2.0-win64.exe` and `ContextSwitch-0.2.0-win64-portable.zip`.
+- Single-instance localhost health probe (`_is_context_switch_running`), `--no-open` / `--version` CLI flags, and windowed stdio log redirection for frozen executables.
 - Structured GitHub Issue forms (`.github/ISSUE_TEMPLATE/bug_report.yml`, `feature_request.yml`, `config.yml`) and Pull Request checklist (`.github/PULL_REQUEST_TEMPLATE.md`).
 - Visual `--demo` preview assets (`docs/assets/cockpit-demo.png`, `docs/assets/cockpit-light-demo.png`, `docs/assets/hud-demo.png`, `docs/assets/demo-cockpit.gif`).
 - Contributor guide (`CONTRIBUTING.md`) and project changelog (`CHANGELOG.md`).
@@ -15,9 +19,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 - Redesigned the Web Cockpit (`index.html`, `style.css`, `app.js`) with a macOS-inspired translucent glass aesthetic, segmented filter bar, Apple CSS toggle switches, and progressive row action disclosure.
-- Upgraded `FloatingHud` (`396 x 36` px) with an Obsidian capsule palette, pill-shaped `Open` control, and native Windows 11 DWM rounded corners.
+- Upgraded `FloatingHud` (`396 x 36` px) with an Obsidian capsule palette, pill-shaped `Open` control, custom app icon, and native Windows 11 DWM rounded corners.
 - Delivered Windows desktop alerts via in-browser Web Notifications (`Notification` API) and in-process `winsound.MessageBeep` instead of spawning hidden PowerShell processes.
-- Expanded `README.md` and `README_ZH.md` with CI/license badges, visual previews, supported agent log paths, configuration reference, and installation instructions.
+- Bypassed system HTTP proxies in `notify` and health probes when contacting `127.0.0.1`, and resolved bundled web assets via `sys._MEIPASS` in frozen mode.
+- Expanded `README.md` and `README_ZH.md` with prebuilt installer download instructions, CI/license badges, visual previews, supported agent log paths, and configuration reference.
 - Enriched `pyproject.toml` with author metadata, keywords, trove classifiers, and `[project.urls]`.
 
 ### Fixed

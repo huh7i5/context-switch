@@ -7,6 +7,7 @@ import os
 import platform
 import queue
 import subprocess
+import sys
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -15,7 +16,19 @@ from urllib.parse import unquote, urlparse
 
 from .engine import ContextEngine
 
-WEB_DIR = Path(__file__).resolve().parent / "web"
+def _resolve_web_dir() -> Path:
+    local_dir = Path(__file__).resolve().parent / "web"
+    if local_dir.is_dir():
+        return local_dir
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        frozen_dir = Path(meipass) / "context_switch" / "web"
+        if frozen_dir.is_dir():
+            return frozen_dir
+    return local_dir
+
+
+WEB_DIR = _resolve_web_dir()
 
 CONTENT_TYPES = {
     ".html": "text/html; charset=utf-8",

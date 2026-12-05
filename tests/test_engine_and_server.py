@@ -1,5 +1,7 @@
+import io
 import json
 import re
+import sys
 import tempfile
 import threading
 import time
@@ -8,6 +10,8 @@ import urllib.request
 from pathlib import Path
 from unittest import mock
 
+from context_switch import __main__ as cli_main
+from context_switch import server as server_mod
 from context_switch.engine import ContextEngine
 from context_switch.models import STATUS_IDLE, STATUS_RUNNING, STATUS_WAITING
 from context_switch.notifier import Notifier
@@ -154,6 +158,50 @@ class EngineAndServerTests(unittest.TestCase):
         with mock.patch("context_switch.notifier.subprocess.run") as mock_run:
             n._send_toast("Test Title", "Test Body")
         mock_run.assert_not_called()
+
+    def test_single_instance_probe_and_frozen_web_dir(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            # 1. Existing server detected via health probe wakes browser instead of crashing
+            engine, _ = self._build_empty_engine(tmp_path)
+            srv = create_server(engine, host="127.0.0.1", port=0)
+            port = srv.server_address[1]
+            t = threading.Thread(target=srv.serve_forever, daemon=True)
+            t.start()
+            try:
+                self.assertTrue(cli_main._is_context_switch_running(port))
+                with mock.patch("context_switch.__main__.webbrowser.open") as mock_open:
+                    rc = cli_main.main(["--port", str(port), "--open"])
+                    self.assertEqual(rc, 0)
+                    mock_open.assert_called_once_with(f"http://127.0.0.1:{port}")
+            finally:
+                srv.shutdown()
+                srv.server_close()
+
+            # 2. _ensure_stdio recovers gracefully when stdout/stderr are None
+            orig_out, orig_err = sys.stdout, sys.stderr
+            try:
+                sys.stdout = None  # type: ignore[assignment]
+                sys.stderr = None  # type: ignore[assignment]
+                log_file = tmp_path / "logs" / "app.log"
+                cli_main._ensure_stdio(log_path=log_file)
+                self.assertIsNotNone(sys.stdout)
+                self.assertIsNotNone(sys.stderr)
+                sys.stdout.write("ok\n")
+                sys.stdout.flush()
+            finally:
+                created = sys.stdout
+                sys.stdout, sys.stderr = orig_out, orig_err
+                if created is not None and isinstance(created, io.TextIOWrapper):
+                    created.close()
+
+            # 3. _resolve_web_dir falls back to _MEIPASS bundle path when local web dir absent
+            fake_meipass = tmp_path / "bundle"
+            (fake_meipass / "context_switch" / "web").mkdir(parents=True)
+            with mock.patch.object(server_mod, "__file__", str(tmp_path / "missing" / "server.py")):
+                with mock.patch.object(sys, "_MEIPASS", str(fake_meipass), create=True):
+                    resolved = server_mod._resolve_web_dir()
+                    self.assertEqual(resolved, fake_meipass / "context_switch" / "web")
 
     def test_zero_emojis_in_ui_and_docs(self) -> None:
         root = Path(__file__).resolve().parent.parent

@@ -52,6 +52,14 @@
 
 ## 安装与快速开始
 
+### 下载桌面安装包（免 Python 环境，开箱即用）
+
+直接前往 [GitHub Releases](https://github.com/huh7i5/context-switch/releases) 下载：
+- **Windows 安装向导**：`ContextSwitch-Setup-0.2.0-win64.exe`（支持桌面快捷方式、可选开机自启与标准卸载）；
+- **便携压缩包**：`ContextSwitch-0.2.0-win64-portable.zip`（解压后双击 `ContextSwitch.exe` 直接运行，另有 macOS / Linux 归档）。
+
+重复双击 `ContextSwitch.exe` 会自动唤醒已运行实例并打开驾驶舱页面，不会发生端口冲突崩溃。
+
 ### 直接源码运行
 
 ```bash
@@ -80,9 +88,12 @@ python -m context_switch --demo --open
 
 # 指定自定义本地端口（默认 4789）
 python -m context_switch --port 4890 --open
+
+# 静默启动悬浮条（不自动弹窗）
+python -m context_switch --no-open
 ```
 
-Windows 用户也可直接双击 `start_context_switch.bat` 启动。
+Windows 源码用户也可直接双击 `start_context_switch.bat` 启动。
 
 ## 推送自定义状态事件（Hook / 脚本）
 

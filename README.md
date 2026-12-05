@@ -54,6 +54,12 @@ When running several AI coding agents in parallel across repositories, it is eas
 
 ## Installation & Quickstart
 
+### Windows Installer & Prebuilt Releases (No Python Required)
+
+Download `ContextSwitch-Setup-0.2.0-win64.exe` (Windows installer with optional auto-start) or `ContextSwitch-0.2.0-win64-portable.zip` (plus macOS / Linux bundles) from [GitHub Releases](https://github.com/huh7i5/context-switch/releases).
+
+Double-clicking `ContextSwitch.exe` starts the Floating HUD and opens the Web Cockpit; launching it a second time wakes the existing instance and brings up the browser dashboard cleanly.
+
 ### Run Directly from Source
 
 ```bash
@@ -82,9 +88,12 @@ python -m context_switch --demo --open
 
 # Bind a custom local port (default: 4789)
 python -m context_switch --port 4890 --open
+
+# Start HUD quietly without opening a browser tab
+python -m context_switch --no-open
 ```
 
-On Windows, double-click `start_context_switch.bat` to launch directly.
+On Windows, you can also double-click `start_context_switch.bat` to launch directly from source.
 
 ## Pushing Custom Events (Hooks / Scripts)
 

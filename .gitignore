@@ -7,7 +7,10 @@ __pycache__/
 dist/
 build/
 .venv/
+.venv*/
 venv/
+packaging/build/
+packaging/*.log
 *.log
 .DS_Store
 Thumbs.db
