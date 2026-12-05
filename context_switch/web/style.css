@@ -23,10 +23,14 @@
   --text-secondary: #a1a1aa;
   --muted: #8e8e93;
   --dim: #636366;
-  --run: #0a84ff;
-  --run-soft: rgba(10, 132, 255, 0.14);
-  --run-ring: rgba(10, 132, 255, 0.26);
-  --run-text: #64b5ff;
+  --run: #30d158;
+  --run-soft: rgba(48, 209, 88, 0.14);
+  --run-ring: rgba(48, 209, 88, 0.28);
+  --run-text: #5be37d;
+  --accent: #0a84ff;
+  --accent-soft: rgba(10, 132, 255, 0.14);
+  --accent-ring: rgba(10, 132, 255, 0.26);
+  --accent-text: #64b5ff;
   --wait: #ff9f0a;
   --wait-soft: rgba(255, 159, 10, 0.15);
   --wait-ring: rgba(255, 159, 10, 0.28);
@@ -64,10 +68,14 @@
   --text-secondary: #48484a;
   --muted: #6e6e73;
   --dim: #86868b;
-  --run: #007aff;
-  --run-soft: rgba(0, 122, 255, 0.1);
-  --run-ring: rgba(0, 122, 255, 0.2);
-  --run-text: #0066cc;
+  --run: #34c759;
+  --run-soft: rgba(52, 199, 89, 0.14);
+  --run-ring: rgba(52, 199, 89, 0.26);
+  --run-text: #16803c;
+  --accent: #007aff;
+  --accent-soft: rgba(0, 122, 255, 0.1);
+  --accent-ring: rgba(0, 122, 255, 0.22);
+  --accent-text: #0066cc;
   --wait: #d97706;
   --wait-soft: rgba(255, 149, 0, 0.13);
   --wait-ring: rgba(255, 149, 0, 0.22);
@@ -296,7 +304,7 @@ body {
 .btn-icon:focus-visible,
 .act-btn:focus-visible,
 .ftab:focus-visible {
-  outline: 2px solid var(--run);
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
@@ -347,9 +355,9 @@ body {
 }
 
 .btn-icon.is-active {
-  color: var(--run-text);
-  background: var(--run-soft);
-  border-color: var(--run-ring);
+  color: var(--accent-text);
+  background: var(--accent-soft);
+  border-color: var(--accent-ring);
 }
 
 .btn-ack-all.has-pending {
@@ -359,14 +367,14 @@ body {
 }
 
 .btn-primary {
-  background: var(--run);
+  background: var(--accent);
   border-color: transparent;
   color: #ffffff;
   font-weight: 600;
 }
 
 .btn-primary:hover {
-  background: var(--run);
+  background: var(--accent);
   filter: brightness(1.08);
   color: #ffffff;
   border-color: transparent;
@@ -424,7 +432,7 @@ body {
 
 .pref-number input[type="number"]:focus {
   outline: none;
-  border-color: var(--run);
+  border-color: var(--accent);
 }
 
 /* Apple Toggle Switch */
@@ -473,7 +481,7 @@ body {
 }
 
 .switch input:focus-visible + .switch-track {
-  outline: 2px solid var(--run);
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
@@ -498,7 +506,7 @@ body {
 
 .repo-bar input[type="text"]:focus {
   outline: none;
-  border-color: var(--run);
+  border-color: var(--accent);
 }
 
 .repo-actions {
@@ -618,7 +626,7 @@ body {
 .dot-running {
   background: var(--run);
   box-shadow: 0 0 0 3px var(--run-ring);
-  animation: pulseBlue 2.2s infinite;
+  animation: pulseGreen 2.2s infinite;
 }
 
 .dot-waiting {
@@ -636,9 +644,9 @@ body {
   box-shadow: 0 0 0 3px var(--err-ring);
 }
 
-@keyframes pulseBlue {
+@keyframes pulseGreen {
   0% { box-shadow: 0 0 0 2px var(--run-ring); }
-  70% { box-shadow: 0 0 0 6px rgba(10, 132, 255, 0); }
+  70% { box-shadow: 0 0 0 6px rgba(48, 209, 88, 0); }
   100% { box-shadow: 0 0 0 2px var(--run-ring); }
 }
 
@@ -692,8 +700,8 @@ body {
 }
 
 .tag-pin {
-  color: var(--run-text);
-  background: var(--run-soft);
+  color: var(--accent-text);
+  background: var(--accent-soft);
 }
 
 .tag-overdue {
@@ -788,7 +796,7 @@ body {
   font-size: 10px;
   font-weight: 600;
   letter-spacing: 0.04em;
-  color: var(--run-text);
+  color: var(--accent-text);
   flex-shrink: 0;
 }
 
@@ -806,7 +814,7 @@ body {
 
 .note-input:focus {
   outline: none;
-  border-color: var(--run);
+  border-color: var(--accent);
 }
 
 .empty-state {

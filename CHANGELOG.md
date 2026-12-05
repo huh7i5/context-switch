@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-05
+
+### Changed
+- Redesigned collapsed desktop widget into a clean Apple White Dynamic Island capsule (`296 x 38` px by default) showing per-task status dots (Apple Green = Running, Amber = Waiting, Red = Error) with hover task preview and symmetric center-bloom expansion.
+- Unified `Running` status color to Apple Green across both the Desktop Dynamic Island widget and the Web Cockpit.
+
+### Fixed
+- Eliminated Windows `tkinter` window flashing by separating volatile age-label text updates from card list rebuilds, showing `<1m` for sub-minute timestamps, and guarding redundant `.configure()` calls when state is unchanged.
+
 ## [0.3.0] - 2026-12-05
 
 ### Added

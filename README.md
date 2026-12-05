@@ -31,7 +31,7 @@ When running several AI coding agents in parallel across repositories, it is eas
   - **Codex CLI**: Tail-reads `~/.codex/sessions/**/*.jsonl` for active tool calls and `task_complete` summaries.
   - **Local Git Repositories**: Watch any local folder for branch, dirty file count, and latest commit.
   - **Universal Webhook / CLI Notify**: Push live status from any custom script, CI hook, or agent via `POST /api/events` or `context-switch notify`.
-- **Always-On-Top Desktop Floating Widget**: Launches directly on your desktop with zero forced browser popups. Switch seamlessly between the compact `424 x 38` px status capsule and an expanded `468 x 520` px Apple-inspired floating panel with Light/Dark themes, filters, `Ack` / `Ack All`, `Pin`, inline `NEXT` notes, clipboard handoff copy, native `+Repo` folder picker, and persisted screen position.
+- **Always-On-Top Apple White Dynamic Island**: Launches quietly at the top of your screen as a compact `296 x 38` px white capsule (`light` by default, `dark` toggleable) showing luminous per-task status dots (**Green** = `Running`, **Amber** = `Waiting`, **Red** = `Error`) with hover preview. Click anywhere on the island to expand into the full `468 x 520` px desktop panel (`Ack` / `Ack All`, `Pin`, inline `NEXT` notes, clipboard handoff copy, native `+Repo` folder picker, and persisted position).
 - **Dual Dark & Light Appearance**: Obsidian frosted dark theme by default with one-click Light appearance switching persisted in the browser.
 - **State Transition & Overdue Reminders**: Soft audio chime + desktop/browser notification when a `RUNNING` context turns `WAITING` (without spawning background Windows notification subprocesses), plus an overdue badge when a waiting item remains unacknowledged past your configured timeout (default `15` minutes).
 - **1-Line Parking Notes & Handoff**: Leave a quick `NEXT` note on any context or copy a structured handoff summary for starting a fresh chat.
@@ -56,7 +56,7 @@ When running several AI coding agents in parallel across repositories, it is eas
 
 ### Windows Installer & Prebuilt Releases (No Python Required)
 
-Download `ContextSwitch-Setup-0.3.0-win64.exe` (Windows installer with optional auto-start) or `ContextSwitch-0.3.0-win64-portable.zip` (plus macOS / Linux bundles) from [GitHub Releases](https://github.com/huh7i5/context-switch/releases).
+Download `ContextSwitch-Setup-0.3.1-win64.exe` (Windows installer with optional auto-start) or `ContextSwitch-0.3.1-win64-portable.zip` (plus macOS / Linux bundles) from [GitHub Releases](https://github.com/huh7i5/context-switch/releases).
 
 Double-clicking `ContextSwitch.exe` launches the always-on-top Desktop Floating Widget directly (no browser window pops up unless you click `Web` or pass `--open`); launching it a second time wakes and focuses the floating widget cleanly.
 

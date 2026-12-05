@@ -18,8 +18,8 @@ DEFAULT_SETTINGS: dict[str, Any] = {
 }
 
 DEFAULT_HUD: dict[str, Any] = {
-    "expanded": True,
-    "theme": "dark",
+    "expanded": False,
+    "theme": "light",
     "x": None,
     "y": None,
 }

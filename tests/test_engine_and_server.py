@@ -196,10 +196,11 @@ class EngineAndServerTests(unittest.TestCase):
             # 2. StateStore persists desktop HUD coordinates, expanded state, and theme
             store_path = tmp_path / "hud_state.json"
             s1 = StateStore(store_path)
-            s1.update_hud({"expanded": False, "theme": "light", "x": 240, "y": 32})
+            self.assertEqual(s1.snapshot()["hud"], {"expanded": False, "theme": "light", "x": None, "y": None})
+            s1.update_hud({"expanded": True, "theme": "dark", "x": 240, "y": 32})
             s2 = StateStore(store_path)
             hud_cfg = s2.snapshot()["hud"]
-            self.assertEqual(hud_cfg, {"expanded": False, "theme": "light", "x": 240, "y": 32})
+            self.assertEqual(hud_cfg, {"expanded": True, "theme": "dark", "x": 240, "y": 32})
 
             # 3. _ensure_stdio recovers gracefully when stdout/stderr are None
             orig_out, orig_err = sys.stdout, sys.stderr
