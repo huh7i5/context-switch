@@ -4,6 +4,7 @@
 use crate::engine::ContextEngine;
 use crate::models::{truncate_chars, EnrichedSession, SnapshotPayload, Status};
 use crate::server::{open_local_folder, open_url_in_browser};
+use crate::source_icons::{source_brand, IconGeometry};
 use crate::store::{HudPatch, SettingsPatch};
 use std::cell::RefCell;
 use std::ffi::c_void;
@@ -19,16 +20,17 @@ use windows_sys::Win32::Graphics::Gdi::{
     FW_NORMAL, HBITMAP, HBRUSH, HDC, HFONT, OUT_DEFAULT_PRECIS,
 };
 use windows_sys::Win32::Graphics::GdiPlus::{
-    GdipAddPathArc, GdipClosePathFigure, GdipCreateFont, GdipCreateFontFamilyFromName,
-    GdipCreateFromHDC, GdipCreatePath, GdipCreatePen1, GdipCreateSolidFill,
-    GdipCreateStringFormat, GdipDeleteBrush, GdipDeleteFont, GdipDeleteFontFamily,
-    GdipDeleteGraphics, GdipDeletePath, GdipDeletePen, GdipDeleteStringFormat, GdipDrawLine,
-    GdipDrawPath, GdipDrawString, GdipFillEllipse, GdipFillPath, GdipGraphicsClear,
-    GdipMeasureString, GdipResetClip, GdipSetClipRect, GdipSetSmoothingMode,
-    GdipSetStringFormatAlign, GdipSetStringFormatLineAlign,
-    GdipSetStringFormatTrimming, GdipSetTextRenderingHint, GdiplusShutdown, GdiplusStartup,
-    GdiplusStartupInput, GpBrush, GpFont, GpFontFamily, GpGraphics, GpPath, GpPen,
-    GpSolidFill, GpStringFormat, RectF,
+    GdipAddPathArc, GdipAddPathBeziers, GdipAddPathPolygon, GdipClosePathFigure, GdipCreateFont,
+    GdipCreateFontFamilyFromName, GdipCreateFromHDC, GdipCreateLineBrush, GdipCreatePath,
+    GdipCreatePen1, GdipCreateSolidFill, GdipCreateStringFormat, GdipDeleteBrush, GdipDeleteFont,
+    GdipDeleteFontFamily, GdipDeleteGraphics, GdipDeletePath, GdipDeletePen,
+    GdipDeleteStringFormat, GdipDrawLine, GdipDrawPath, GdipDrawString, GdipFillEllipse,
+    GdipFillPath, GdipGraphicsClear, GdipMeasureString, GdipResetClip, GdipSetClipRect,
+    GdipSetLinePresetBlend, GdipSetSmoothingMode, GdipSetStringFormatAlign,
+    GdipSetStringFormatLineAlign, GdipSetStringFormatTrimming, GdipSetTextRenderingHint,
+    GdipStartPathFigure, GdiplusShutdown, GdiplusStartup, GdiplusStartupInput, GpBrush, GpFont,
+    GpFontFamily, GpGraphics, GpLineGradient, GpPath, GpPen, GpSolidFill, GpStringFormat, PointF,
+    RectF,
 };
 use windows_sys::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData,
@@ -90,8 +92,8 @@ const SHADOW_PAD_TOP: f32 = 10.0;
 const SHADOW_PAD_BOTTOM: f32 = 22.0;
 
 const ISLAND_HEIGHT: f32 = 40.0;
-const PANEL_WIDTH: f32 = 788.0;
-const PANEL_HEIGHT: f32 = 444.0;
+const PANEL_WIDTH: f32 = 812.0;
+const PANEL_HEIGHT: f32 = 456.0;
 const PREFS_EXTRA_H: f32 = 58.0;
 const MAX_CARDS_DEFAULT: usize = 20;
 
@@ -160,6 +162,8 @@ struct WinPalette {
     note_border: u32,
     note_badge_bg: u32,
     note_badge_fg: u32,
+    card_shadow: u32,
+    card_specular: u32,
     idle_dot: u32,
     shadow_base: (u8, u8, u8),
     shadow_alphas: [u8; 4],
@@ -169,42 +173,44 @@ impl WinPalette {
     const fn light() -> Self {
         Self {
             surface: rgb(255, 255, 255),
-            panel: rgb(244, 245, 248),
+            panel: rgb(238, 241, 246),
             card: rgb(255, 255, 255),
-            card_border: rgb(227, 230, 237),
-            card_border_hover: rgb(194, 202, 218),
-            win_border: rgb(214, 218, 227),
-            divider: rgb(230, 232, 239),
-            control: rgb(247, 248, 250),
-            control_border: rgb(218, 222, 230),
-            control_hover: rgb(235, 238, 244),
-            segment_bg: rgb(232, 234, 239),
+            card_border: rgb(221, 226, 236),
+            card_border_hover: rgb(184, 196, 218),
+            win_border: rgb(209, 215, 226),
+            divider: rgb(226, 230, 238),
+            control: rgb(247, 249, 252),
+            control_border: rgb(214, 220, 231),
+            control_hover: rgb(233, 237, 245),
+            segment_bg: rgb(224, 228, 236),
             segment_active: rgb(255, 255, 255),
-            input_bg: rgb(241, 243, 247),
-            text: rgb(29, 29, 31),
-            text_sec: rgb(78, 82, 91),
-            muted: rgb(110, 115, 125),
-            dim: rgb(142, 147, 157),
+            input_bg: rgb(241, 244, 249),
+            text: rgb(24, 26, 31),
+            text_sec: rgb(74, 79, 90),
+            muted: rgb(106, 112, 124),
+            dim: rgb(138, 144, 156),
             run: rgb(52, 199, 89),
             run_halo: rgb(204, 245, 216),
             run_fg: rgb(21, 128, 61),
             wait: rgb(0, 122, 255),
             wait_halo: rgb(207, 228, 255),
             wait_fg: rgb(0, 94, 203),
-            wait_bg: rgb(229, 241, 255),
-            wait_bg_hover: rgb(208, 229, 255),
-            wait_border: rgb(184, 215, 255),
+            wait_bg: rgb(231, 242, 255),
+            wait_bg_hover: rgb(210, 231, 255),
+            wait_border: rgb(184, 216, 255),
             err: rgb(255, 59, 48),
             err_halo: rgb(250, 212, 210),
             err_fg: rgb(215, 0, 21),
             overdue_bg: rgb(255, 236, 235),
             overdue_fg: rgb(215, 0, 21),
-            pin_bg: rgb(236, 238, 248),
+            pin_bg: rgb(236, 238, 250),
             pin_fg: rgb(67, 56, 202),
-            note_bg: rgb(232, 240, 250),
-            note_border: rgb(208, 222, 240),
+            note_bg: rgb(236, 243, 254),
+            note_border: rgb(203, 221, 248),
             note_badge_bg: rgb(30, 64, 175),
             note_badge_fg: rgb(255, 255, 255),
+            card_shadow: argb(14, 15, 23, 42),
+            card_specular: argb(210, 255, 255, 255),
             idle_dot: rgb(174, 179, 188),
             shadow_base: (15, 23, 42),
             shadow_alphas: [5, 10, 16, 24],
@@ -213,23 +219,23 @@ impl WinPalette {
 
     const fn dark() -> Self {
         Self {
-            surface: rgb(22, 23, 26),
-            panel: rgb(29, 30, 35),
-            card: rgb(37, 39, 45),
-            card_border: rgb(51, 54, 63),
-            card_border_hover: rgb(78, 84, 98),
-            win_border: rgb(52, 55, 65),
-            divider: rgb(44, 46, 54),
-            control: rgb(42, 44, 52),
-            control_border: rgb(60, 64, 75),
-            control_hover: rgb(54, 57, 68),
-            segment_bg: rgb(36, 38, 45),
-            segment_active: rgb(53, 56, 66),
-            input_bg: rgb(20, 22, 26),
-            text: rgb(245, 245, 247),
-            text_sec: rgb(179, 183, 194),
-            muted: rgb(142, 147, 158),
-            dim: rgb(109, 114, 126),
+            surface: rgb(21, 23, 28),
+            panel: rgb(27, 30, 37),
+            card: rgb(36, 40, 50),
+            card_border: rgb(51, 56, 69),
+            card_border_hover: rgb(82, 90, 110),
+            win_border: rgb(56, 61, 75),
+            divider: rgb(42, 46, 56),
+            control: rgb(42, 46, 56),
+            control_border: rgb(60, 66, 80),
+            control_hover: rgb(55, 60, 74),
+            segment_bg: rgb(33, 36, 45),
+            segment_active: rgb(54, 59, 73),
+            input_bg: rgb(19, 21, 26),
+            text: rgb(245, 246, 250),
+            text_sec: rgb(180, 185, 198),
+            muted: rgb(142, 148, 162),
+            dim: rgb(108, 114, 128),
             run: rgb(48, 209, 88),
             run_halo: rgb(21, 58, 34),
             run_fg: rgb(91, 227, 125),
@@ -244,12 +250,14 @@ impl WinPalette {
             err_fg: rgb(255, 133, 125),
             overdue_bg: rgb(59, 28, 31),
             overdue_fg: rgb(255, 133, 125),
-            pin_bg: rgb(38, 42, 66),
+            pin_bg: rgb(38, 43, 68),
             pin_fg: rgb(165, 180, 252),
-            note_bg: rgb(29, 39, 54),
-            note_border: rgb(42, 57, 79),
+            note_bg: rgb(27, 38, 56),
+            note_border: rgb(43, 60, 86),
             note_badge_bg: rgb(37, 99, 235),
             note_badge_fg: rgb(255, 255, 255),
+            card_shadow: argb(64, 0, 0, 0),
+            card_specular: argb(18, 255, 255, 255),
             idle_dot: rgb(92, 96, 107),
             shadow_base: (0, 0, 0),
             shadow_alphas: [18, 32, 48, 68],
@@ -259,17 +267,6 @@ impl WinPalette {
 
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
-}
-
-fn source_label(src: &str) -> &str {
-    match src {
-        "antigravity" => "Antigravity",
-        "claude" => "Claude Code",
-        "codex" => "Codex",
-        "git" => "Git",
-        "webhook" => "Hook",
-        other => other,
-    }
 }
 
 fn format_age(updated_at: f64, server_time: f64) -> String {
@@ -331,6 +328,7 @@ struct HitRegion {
 #[derive(Clone)]
 struct DotHit {
     title: String,
+    source: String,
     status: Status,
     cx: f32,
     cy: f32,
@@ -668,6 +666,74 @@ unsafe fn fill_circle(gfx: *mut GpGraphics, cx: f32, cy: f32, radius: f32, color
     }
 }
 
+unsafe fn paint_source_icon(
+    gfx: *mut GpGraphics,
+    source: &str,
+    x: f32,
+    y: f32,
+    size: f32,
+    dark: bool,
+) {
+    let spec = source_brand(source);
+    unsafe {
+        let mut path: *mut GpPath = null_mut();
+        if GdipCreatePath(FILL_MODE_ALTERNATE, &mut path) != 0 || path.is_null() {
+            return;
+        }
+        match spec.geometry {
+            IconGeometry::Beziers(subpaths) => {
+                for sp in subpaths {
+                    let pts: Vec<PointF> = sp
+                        .iter()
+                        .map(|&(nx, ny)| PointF {
+                            X: x + nx * size,
+                            Y: y + ny * size,
+                        })
+                        .collect();
+                    let _ = GdipStartPathFigure(path);
+                    let _ = GdipAddPathBeziers(path, pts.as_ptr(), pts.len() as i32);
+                    let _ = GdipClosePathFigure(path);
+                }
+            }
+            IconGeometry::Polygon(verts) => {
+                let pts: Vec<PointF> = verts
+                    .iter()
+                    .map(|&(nx, ny)| PointF {
+                        X: x + nx * size,
+                        Y: y + ny * size,
+                    })
+                    .collect();
+                let _ = GdipStartPathFigure(path);
+                let _ = GdipAddPathPolygon(path, pts.as_ptr(), pts.len() as i32);
+                let _ = GdipClosePathFigure(path);
+            }
+        }
+
+        if spec.uses_antigravity_gradient {
+            let p1 = PointF { X: x, Y: y + size };
+            let p2 = PointF { X: x + size, Y: y };
+            let mut lg: *mut GpLineGradient = null_mut();
+            if GdipCreateLineBrush(&p1, &p2, rgb(49, 134, 255), rgb(0, 185, 92), 3, &mut lg) == 0
+                && !lg.is_null()
+            {
+                let cols = [rgb(49, 134, 255), rgb(6, 182, 212), rgb(0, 185, 92)];
+                let pos = [0.0f32, 0.48, 1.0];
+                let _ = GdipSetLinePresetBlend(lg, cols.as_ptr(), pos.as_ptr(), 3);
+                let _ = GdipFillPath(gfx, lg as *mut GpBrush, path);
+                let _ = GdipDeleteBrush(lg as *mut GpBrush);
+            }
+        } else {
+            let col = if dark { spec.dark_icon } else { spec.light_icon };
+            let mut brush: *mut GpSolidFill = null_mut();
+            if GdipCreateSolidFill(col, &mut brush) == 0 && !brush.is_null() {
+                let _ = GdipFillPath(gfx, brush as *mut GpBrush, path);
+                let _ = GdipDeleteBrush(brush as *mut GpBrush);
+            }
+        }
+        let _ = GdipDeletePath(path);
+    }
+}
+
 unsafe fn draw_line_seg(gfx: *mut GpGraphics, x1: f32, y1: f32, x2: f32, y2: f32, color: u32, width: f32) {
     unsafe {
         let mut pen: *mut GpPen = null_mut();
@@ -993,6 +1059,7 @@ impl HudRuntime {
                 pal.shadow_alphas,
             );
             fill_round_rect(gfx, px, py, pill_w, pill_h, radius, pal.surface);
+            draw_line_seg(gfx, px + radius, py + 1.0 * sc, px + pill_w - radius, py + 1.0 * sc, pal.card_specular, 1.0 * sc);
             stroke_round_rect(gfx, px, py, pill_w, pill_h, radius, pal.win_border, 1.0 * sc);
         }
 
@@ -1036,6 +1103,7 @@ impl HudRuntime {
                     fill_circle(gfx, dot_cx, cy, 4.7 * sc, core);
                     self.dot_hits.push(DotHit {
                         title: s.title.clone(),
+                        source: s.source.clone(),
                         status: s.status,
                         cx: dot_cx,
                         cy,
@@ -1502,8 +1570,8 @@ impl HudRuntime {
                     pal.muted,
                 );
             } else {
-                let col_gap = 12.0 * sc;
-                let card_gap = 10.0 * sc;
+                let col_gap = 14.0 * sc;
+                let card_gap = 11.0 * sc;
                 let col_w = ((vp_w - col_gap) * 0.5).floor();
                 let mut left_y: f32 = 0.0;
                 let mut right_y: f32 = 0.0;
@@ -1643,7 +1711,7 @@ impl HudRuntime {
             let src_lbl = if self.source_filter == "all" {
                 "Source: All".to_string()
             } else {
-                format!("Source: {}", source_label(&self.source_filter))
+                format!("Source: {}", source_brand(&self.source_filter).label)
             };
             let links = [
                 ("Quit", HitAction::Quit, false),
@@ -1717,7 +1785,9 @@ impl HudRuntime {
         };
 
         unsafe {
+            fill_round_rect(gfx, x, y + 1.5 * sc, w, h, card_r, pal.card_shadow);
             fill_round_rect(gfx, x, y, w, h, card_r, pal.card);
+            draw_line_seg(gfx, x + card_r, y + 1.0 * sc, x + w - card_r, y + 1.0 * sc, pal.card_specular, 1.0 * sc);
             stroke_round_rect(gfx, x, y, w, h, card_r, border_col, 1.0 * sc);
 
             // Row 1: Halo Dot + Title (+ Age inline for Waiting) + Right Ack button / Age
@@ -1915,11 +1985,39 @@ impl HudRuntime {
             let badge_max_x = ax - 6.0 * sc;
 
             let mut mx = content_x;
-            let src_txt = source_label(&s.source);
-            let src_w = measure_text(gfx, src_txt, self.fonts.micro_bold, 110.0 * sc, self.fonts.fmt_left_mid).0 + 12.0 * sc;
+            let dark = self.theme != "light";
+            let brand = source_brand(&s.source);
+            let (pill_bg, pill_fg) = if dark {
+                (brand.dark_pill_bg, brand.dark_pill_fg)
+            } else {
+                (brand.light_pill_bg, brand.light_pill_fg)
+            };
+            let icon_sz = 11.2 * sc;
+            let src_txt_w = measure_text(gfx, brand.label, self.fonts.micro_bold, 110.0 * sc, self.fonts.fmt_left_mid).0;
+            let src_w = 6.5 * sc + icon_sz + 4.5 * sc + src_txt_w + 7.5 * sc;
             if mx + src_w <= badge_max_x {
-                fill_round_rect(gfx, mx, meta_y, src_w, row_h, 8.0 * sc, pal.segment_bg);
-                draw_text(gfx, src_txt, self.fonts.micro_bold, RectF { X: mx, Y: meta_y, Width: src_w, Height: row_h }, self.fonts.fmt_center, pal.muted);
+                fill_round_rect(gfx, mx, meta_y, src_w, row_h, 8.5 * sc, pill_bg);
+                paint_source_icon(
+                    gfx,
+                    &s.source,
+                    mx + 6.5 * sc,
+                    meta_y + (row_h - icon_sz) * 0.5,
+                    icon_sz,
+                    dark,
+                );
+                draw_text(
+                    gfx,
+                    brand.label,
+                    self.fonts.micro_bold,
+                    RectF {
+                        X: mx + 6.5 * sc + icon_sz + 4.5 * sc,
+                        Y: meta_y,
+                        Width: src_txt_w + 2.0 * sc,
+                        Height: row_h,
+                    },
+                    self.fonts.fmt_left_mid,
+                    pill_fg,
+                );
                 mx += src_w + 5.0 * sc;
             }
 
@@ -1927,7 +2025,7 @@ impl HudRuntime {
                 let ov_txt = format!("{stale_min}m+");
                 let ov_w = measure_text(gfx, &ov_txt, self.fonts.micro_bold, 70.0 * sc, self.fonts.fmt_left_mid).0 + 11.0 * sc;
                 if mx + ov_w <= badge_max_x {
-                    fill_round_rect(gfx, mx, meta_y, ov_w, row_h, 8.0 * sc, pal.overdue_bg);
+                    fill_round_rect(gfx, mx, meta_y, ov_w, row_h, 8.5 * sc, pal.overdue_bg);
                     draw_text(gfx, &ov_txt, self.fonts.micro_bold, RectF { X: mx, Y: meta_y, Width: ov_w, Height: row_h }, self.fonts.fmt_center, pal.overdue_fg);
                     mx += ov_w + 5.0 * sc;
                 }
@@ -1936,7 +2034,7 @@ impl HudRuntime {
             if s.pinned {
                 let pw = 40.0 * sc;
                 if mx + pw <= badge_max_x {
-                    fill_round_rect(gfx, mx, meta_y, pw, row_h, 8.0 * sc, pal.pin_bg);
+                    fill_round_rect(gfx, mx, meta_y, pw, row_h, 8.5 * sc, pal.pin_bg);
                     draw_text(gfx, "Pinned", self.fonts.micro_bold, RectF { X: mx, Y: meta_y, Width: pw, Height: row_h }, self.fonts.fmt_center, pal.pin_fg);
                     mx += pw + 5.0 * sc;
                 }
@@ -1954,6 +2052,9 @@ impl HudRuntime {
                 *next_id += 1;
                 let aid = *next_id;
                 let hovered = self.hover_id == aid;
+                if hovered {
+                    fill_round_rect(gfx, ax1, meta_y, aw, row_h, 6.0 * sc, pal.control_hover);
+                }
                 draw_text(
                     gfx,
                     albl,
@@ -2020,7 +2121,11 @@ impl HudRuntime {
             Status::Idle => pal.idle_dot,
         };
 
-        let est_w = ((label.chars().count() as f32 * 6.8 + 32.0).clamp(108.0, 240.0)) * sc;
+        let cjk_w: f32 = label
+            .chars()
+            .map(|c| if c.is_ascii() { 6.5 } else { 11.2 })
+            .sum();
+        let est_w = ((cjk_w + 52.0).clamp(124.0, 276.0)) * sc;
         let pill_h = 24.0 * sc;
         let pad_x = 8.0 * sc;
         let pad_top = 4.0 * sc;
@@ -2059,15 +2164,24 @@ impl HudRuntime {
                 );
                 fill_round_rect(gfx, pad_x, pad_top, est_w, pill_h, pill_h * 0.5, pal.surface);
                 stroke_round_rect(gfx, pad_x, pad_top, est_w, pill_h, pill_h * 0.5, pal.win_border, 1.0 * sc);
-                fill_circle(gfx, pad_x + 12.0 * sc, pad_top + pill_h * 0.5, 3.6 * sc, dot_col);
+                fill_circle(gfx, pad_x + 11.5 * sc, pad_top + pill_h * 0.5, 3.4 * sc, dot_col);
+                let tip_icon_sz = 11.0 * sc;
+                paint_source_icon(
+                    gfx,
+                    &dot.source,
+                    pad_x + 19.0 * sc,
+                    pad_top + (pill_h - tip_icon_sz) * 0.5,
+                    tip_icon_sz,
+                    self.theme != "light",
+                );
                 draw_text(
                     gfx,
                     &label,
                     self.fonts.small,
                     RectF {
-                        X: pad_x + 20.0 * sc,
+                        X: pad_x + 34.5 * sc,
                         Y: pad_top,
-                        Width: est_w - 26.0 * sc,
+                        Width: est_w - 41.0 * sc,
                         Height: pill_h,
                     },
                     self.fonts.fmt_left_mid,
@@ -3197,5 +3311,33 @@ mod tests {
             let ov_g = (pal.overdue_fg >> 8) & 0xFF;
             assert!(ov_r > ov_g);
         }
+    }
+
+    #[test]
+    fn source_brands_and_vector_geometries_are_valid() {
+        let cases = [
+            ("antigravity", "Antigravity"),
+            ("claude", "Claude Code"),
+            ("codex", "Codex"),
+            ("git", "Git"),
+            ("webhook", "Hook"),
+        ];
+        for (src, expected_lbl) in cases {
+            let b = source_brand(src);
+            assert_eq!(b.label, expected_lbl);
+            match b.geometry {
+                IconGeometry::Beziers(subs) => {
+                    assert!(!subs.is_empty());
+                    for sp in subs {
+                        assert!(sp.len() >= 4 && (sp.len() - 1) % 3 == 0);
+                    }
+                }
+                IconGeometry::Polygon(pts) => {
+                    assert!(pts.len() >= 3);
+                }
+            }
+        }
+        assert!(source_brand("antigravity").uses_antigravity_gradient);
+        assert_eq!(source_brand("claude").light_icon, rgb(217, 119, 87));
     }
 }

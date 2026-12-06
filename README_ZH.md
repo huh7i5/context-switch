@@ -29,7 +29,7 @@
   - **Codex CLI**：增量读取 `~/.codex/sessions/**/*.jsonl`，识别工具运行与 `task_complete` 摘要。
   - **本地 Git 仓库**：一键添加本地项目目录，实时显示分支名、未提交修改数与最新提交。
   - **通用 Webhook / CLI 通知**：通过 `POST /api/events` 或命令行 `notify` 接入任意自定义脚本或 Hook。
-- **苹果白桌面灵动岛悬浮插件（Rust 原生 Win32 + GDI+，默认收起胶囊 ↔ 点击展开双栏 Bento 面板）**：启动即安静悬浮在屏幕顶部，**不会强制弹出浏览器网页**。默认呈 `320 x 40` 像素纯净白灵动岛胶囊，单文件可执行程序约 `800 KB`，收起态仅占约 `2.6 MB` 专用内存（约 `14 MB` 工作集），零 OpenGL/GPU 驱动负载；以多颗状态圆点直观代表正在运行/等待中的任务（**绿色 = Running 运行中**、**苹果蓝 = Waiting 待确认**、**红色 = Error**，无黄色警告），悬停圆点可预览任务名，点击胶囊即可展开 `788 x 444` 像素双栏 Bento 桌面面板（支持 `All | Wait | Run | Pin` 筛选、`Ack` / `Ack All`、`Pin`、内联 `NEXT` 便签、交接摘要复制、原生 `+Repo` 选目录及深浅外观切换）。
+- **苹果白桌面灵动岛悬浮插件（Rust 原生 Win32 + GDI+，默认收起胶囊 ↔ 点击展开双栏 Bento 面板）**：启动即安静悬浮在屏幕顶部，**不会强制弹出浏览器网页**。默认呈 `320 x 40` 像素纯净白灵动岛胶囊，单文件可执行程序约 `800 KB`，收起态仅占约 `2.6 MB` 专用内存（约 `14 MB` 工作集），零 OpenGL/GPU 驱动负载；以多颗状态圆点直观代表正在运行/等待中的任务（**绿色 = Running 运行中**、**苹果蓝 = Waiting 待确认**、**红色 = Error**，无黄色警告），悬停圆点可预览品牌图标与任务名，点击胶囊即可展开 `812 x 456` 像素双栏 Bento 桌面面板（内置 Antigravity / Codex / Claude Code / Git / Hook 原生矢量 Logo，支持 `All | Wait | Run | Pin` 筛选、`Ack` / `Ack All`、`Pin`、内联 `NEXT` 便签、交接摘要复制、原生 `+Repo` 选目录及深浅外观切换）。
 - **深浅双色苹果视觉主题**：默认深空曜石磨砂主题，支持顶栏一键切换浅色极简模式并记住偏好。
 - **状态翻转与超时催办提醒**：当任意 `RUNNING` 会话转为 `WAITING` 时自动响起提示音并触发桌面/浏览器通知（Windows 下通过浏览器通知与进程内提示音实现，不拉起隐藏 PowerShell 子进程）；超过设定分钟数（默认 `15` 分钟）未点击 `Ack` 自动标记超时提醒。
 - **单行断点便签与交接摘要**：随时记录一行 `NEXT` 下一步备注，或一键复制结构化上下文摘要粘贴到新对话。
@@ -55,8 +55,8 @@
 ### 下载桌面安装包（免 Python 环境，开箱即用）
 
 直接前往 [GitHub Releases](https://github.com/huh7i5/context-switch/releases) 下载（原生 Rust 单文件发行版，免 Python 与额外运行时环境）：
-- **Windows 安装向导**：`ContextSwitch-Setup-0.4.0-win64.exe`（支持桌面快捷方式、可选开机自启与标准卸载）；
-- **便携压缩包**：`ContextSwitch-0.4.0-win64-portable.zip`（解压后双击 `ContextSwitch.exe` 直接运行）。
+- **Windows 安装向导**：`ContextSwitch-Setup-0.4.1-win64.exe`（支持桌面快捷方式、可选开机自启与标准卸载）；
+- **便携压缩包**：`ContextSwitch-0.4.1-win64-portable.zip`（解压后双击 `ContextSwitch.exe` 直接运行）。
 
 双击 `ContextSwitch.exe` 直接启动桌面悬浮插件（默认不弹网页，仅在浮窗内手动点击 `Web` 或传入 `--open` 时打开浏览器）；重复双击会自动唤醒并前置桌面悬浮插件。
 

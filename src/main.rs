@@ -9,6 +9,7 @@ mod hud_win32;
 mod models;
 mod notifier;
 mod server;
+mod source_icons;
 mod store;
 mod watchers;
 

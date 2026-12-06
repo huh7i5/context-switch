@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-06
+
+### Added
+- Authentic scalable vector source brand logos (`src/source_icons.rs`, inline `<svg>` in `context_switch/web/app.js`) for **Antigravity** (gradient sweeping arch), **Codex** (OpenAI 6-petal hexagonal blossom), **Claude Code** (`#D97757` radial starburst), **Git** (branch diamond), and **Hook** (zap glyph) across Desktop cards, collapsed Dynamic Island dot hover tooltips, and the Web Cockpit.
+
+### Changed
+- Upgraded Desktop Bento layout proportions (`812 x 456` px) so full titles and `NEXT` strips display without ellipsis, tightened Light (`#EEF1F6` cool mist canvas behind `#FFFFFF` cards with subtle elevation shadows) and Dark (`#15171C -> #1B1E25 -> #242832` obsidian ladder with 1px specular top rims) palettes, and added hover pills on card footer actions.
+- Upgraded the Web Cockpit (`context_switch/web/style.css`, `app.js`) to a responsive two-column Bento card grid matching the Desktop HUD with brand-tinted source badges and inline `NEXT` strips.
+
 ## [0.4.0] - 2026-12-06
 
 ### Added

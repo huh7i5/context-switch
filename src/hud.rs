@@ -3,6 +3,7 @@
 use crate::engine::ContextEngine;
 use crate::models::{truncate_chars, EnrichedSession, SnapshotPayload, Status};
 use crate::server::open_url_in_browser;
+use crate::source_icons::source_brand;
 use crate::store::HudPatch;
 use eframe::egui::{
     self, Align, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Frame,
@@ -20,8 +21,8 @@ const SHADOW_PAD_TOP: f32 = 10.0;
 const SHADOW_PAD_BOTTOM: f32 = 22.0;
 
 const ISLAND_HEIGHT: f32 = 40.0;
-const PANEL_WIDTH: f32 = 760.0;
-const PANEL_HEIGHT: f32 = 436.0;
+const PANEL_WIDTH: f32 = 812.0;
+const PANEL_HEIGHT: f32 = 456.0;
 const PREFS_EXTRA_H: f32 = 64.0;
 const MAX_CARDS_DEFAULT: usize = 20;
 
@@ -70,15 +71,15 @@ impl ThemePalette {
     pub fn light() -> Self {
         Self {
             surface: Color32::from_rgb(255, 255, 255),
-            panel: Color32::from_rgb(244, 245, 248),
+            panel: Color32::from_rgb(238, 241, 246),
             card: Color32::from_rgb(255, 255, 255),
-            card_border: Color32::from_rgb(227, 230, 237),
-            win_border: Color32::from_rgb(214, 218, 227),
-            divider: Color32::from_rgb(230, 232, 239),
-            control: Color32::from_rgb(247, 248, 250),
-            control_border: Color32::from_rgb(218, 222, 230),
-            control_hover: Color32::from_rgb(235, 238, 244),
-            segment_bg: Color32::from_rgb(232, 234, 239),
+            card_border: Color32::from_rgb(221, 226, 236),
+            win_border: Color32::from_rgb(209, 215, 226),
+            divider: Color32::from_rgb(226, 230, 238),
+            control: Color32::from_rgb(247, 249, 252),
+            control_border: Color32::from_rgb(214, 220, 231),
+            control_hover: Color32::from_rgb(233, 237, 245),
+            segment_bg: Color32::from_rgb(224, 228, 236),
             segment_active: Color32::from_rgb(255, 255, 255),
             text: Color32::from_rgb(29, 29, 31),
             text_sec: Color32::from_rgb(78, 82, 91),
@@ -111,17 +112,17 @@ impl ThemePalette {
 
     pub fn dark() -> Self {
         Self {
-            surface: Color32::from_rgb(22, 23, 26),
-            panel: Color32::from_rgb(29, 30, 35),
-            card: Color32::from_rgb(37, 39, 45),
-            card_border: Color32::from_rgb(51, 54, 63),
-            win_border: Color32::from_rgb(52, 55, 65),
-            divider: Color32::from_rgb(44, 46, 54),
-            control: Color32::from_rgb(42, 44, 52),
-            control_border: Color32::from_rgb(60, 64, 75),
-            control_hover: Color32::from_rgb(54, 57, 68),
-            segment_bg: Color32::from_rgb(36, 38, 45),
-            segment_active: Color32::from_rgb(53, 56, 66),
+            surface: Color32::from_rgb(21, 23, 28),
+            panel: Color32::from_rgb(27, 30, 37),
+            card: Color32::from_rgb(36, 40, 50),
+            card_border: Color32::from_rgb(51, 56, 69),
+            win_border: Color32::from_rgb(56, 61, 75),
+            divider: Color32::from_rgb(42, 46, 56),
+            control: Color32::from_rgb(42, 46, 56),
+            control_border: Color32::from_rgb(60, 66, 80),
+            control_hover: Color32::from_rgb(55, 60, 74),
+            segment_bg: Color32::from_rgb(33, 36, 45),
+            segment_active: Color32::from_rgb(54, 59, 73),
             text: Color32::from_rgb(245, 245, 247),
             text_sec: Color32::from_rgb(179, 183, 194),
             muted: Color32::from_rgb(142, 147, 158),
@@ -149,17 +150,6 @@ impl ThemePalette {
             shadow: Color32::from_rgba_unmultiplied(0, 0, 0, 110),
             tooltip_shadow: Color32::from_rgba_unmultiplied(0, 0, 0, 125),
         }
-    }
-}
-
-fn source_label(src: &str) -> &str {
-    match src {
-        "antigravity" => "Antigravity",
-        "claude" => "Claude Code",
-        "codex" => "Codex",
-        "git" => "Git",
-        "webhook" => "Hook",
-        other => other,
     }
 }
 
@@ -917,7 +907,7 @@ impl FloatingHudApp {
                     let src_lbl = if self.source_filter == "all" {
                         "Source: All".to_string()
                     } else {
-                        format!("Source: {}", source_label(&self.source_filter))
+                        format!("Source: {}", source_brand(&self.source_filter).label)
                     };
                     if footer_link(ui, &src_lbl, pal.text_sec).clicked() {
                         self.cycle_source_filter();
@@ -1213,7 +1203,15 @@ impl FloatingHudApp {
                 ui.horizontal(|ui| {
                     ui.add_space(22.0);
                     ui.spacing_mut().item_spacing.x = 4.0;
-                    micro_pill(ui, source_label(&s.source), pal.segment_bg, pal.muted);
+                    let brand = source_brand(&s.source);
+                    let (src_bg, src_fg) = if self.theme != "light" {
+                        (brand.dark_pill_bg, brand.dark_pill_fg)
+                    } else {
+                        (brand.light_pill_bg, brand.light_pill_fg)
+                    };
+                    let pill_bg = Color32::from_rgb(((src_bg >> 16) & 0xFF) as u8, ((src_bg >> 8) & 0xFF) as u8, (src_bg & 0xFF) as u8);
+                    let pill_fg = Color32::from_rgb(((src_fg >> 16) & 0xFF) as u8, ((src_fg >> 8) & 0xFF) as u8, (src_fg & 0xFF) as u8);
+                    micro_pill(ui, brand.label, pill_bg, pill_fg);
                     if s.overdue {
                         micro_pill(ui, &format!("{stale_min}m+"), pal.overdue_bg, pal.overdue_fg);
                     }
