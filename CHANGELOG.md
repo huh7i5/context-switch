@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-06
+
+### Added
+- Native Rust (`edition = "2024"`) single-binary desktop HUD, core engine, read-only transcript/Git watchers, local HTTP/SSE server, and embedded Web Cockpit (`src/`, `Cargo.toml`, `build.rs`, `packaging/build_rust_windows.py`), plus `--render-preview <dir>` headless rendering.
+- Native Windows Win32 + GDI+ layered Dynamic Island (`src/hud_win32.rs`) with per-pixel alpha soft shadows, hover dot pill tooltips, inline native `Edit` controls for `NEXT` notes and stale thresholds, and zero OpenGL/GPU driver DLL dependencies (`~801 KB` single binary, `~2.55 MB` Private / `~13.7 MB` Working Set collapsed, `~7.44 MB` Private / `~35.6 MB` Working Set expanded).
+
+### Changed
+- Redesigned the Desktop Dynamic Island into a collapsed `320 x 40` px white capsule and a two-column Bento expanded panel (`788 x 444` px) with `All | Wait | Run | Pin` segmented tabs, `Ack All` / `+Repo` / `Prefs`, inline `NEXT` strips, and clean bottom card actions.
+- Unified status semantics across Desktop HUD and Web Cockpit (`context_switch/web/style.css`) onto a zero-yellow four-color scheme: **Apple Green** (`Running`), **Apple Blue** (`Waiting`, `Ack`, and `WAIT`), **Apple Red / Coral-Rose** (`Error` and `15m+` overdue), and neutral gray (`Idle`).
+
 ## [0.3.3] - 2026-12-05
 
 ### Fixed

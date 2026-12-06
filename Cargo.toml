@@ -1,0 +1,46 @@
+[package]
+name = "context-switch"
+version = "0.4.0"
+edition = "2024"
+description = "Minimalist local-first desktop Dynamic Island HUD and real-time session monitor for parallel AI coding contexts."
+license = "MIT"
+build = "build.rs"
+
+[[bin]]
+name = "ContextSwitch"
+path = "src/main.rs"
+
+[dependencies]
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+rfd = "0.18.0"
+sha1 = "0.11.0"
+dirs = "7.0.0"
+
+[target.'cfg(not(windows))'.dependencies]
+eframe = { version = "0.38.0", default-features = false, features = ["glow", "clipboard", "default_fonts", "system_fonts", "x11", "wayland"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.101.0", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_Graphics_GdiPlus",
+    "Win32_System_Console",
+    "Win32_System_DataExchange",
+    "Win32_System_Diagnostics_Debug",
+    "Win32_System_Memory",
+    "Win32_UI_Controls",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1.34"
+
+[profile.release]
+opt-level = "z"
+lto = "thin"
+codegen-units = 1
+strip = true
+panic = "abort"

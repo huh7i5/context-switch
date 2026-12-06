@@ -3,7 +3,7 @@
   color-scheme: dark;
   --bg: #09090b;
   --bg-glow-1: rgba(10, 132, 255, 0.08);
-  --bg-glow-2: rgba(255, 159, 10, 0.045);
+  --bg-glow-2: rgba(48, 209, 88, 0.05);
   --surface: rgba(28, 28, 30, 0.78);
   --surface-solid: #1c1c1e;
   --surface-hover: rgba(255, 255, 255, 0.038);
@@ -31,10 +31,12 @@
   --accent-soft: rgba(10, 132, 255, 0.14);
   --accent-ring: rgba(10, 132, 255, 0.26);
   --accent-text: #64b5ff;
-  --wait: #ff9f0a;
-  --wait-soft: rgba(255, 159, 10, 0.15);
-  --wait-ring: rgba(255, 159, 10, 0.28);
-  --wait-text: #ffc247;
+  --wait: #0a84ff;
+  --wait-soft: rgba(10, 132, 255, 0.16);
+  --wait-ring: rgba(10, 132, 255, 0.30);
+  --wait-text: #64b5ff;
+  --pin-soft: rgba(129, 140, 248, 0.16);
+  --pin-text: #a5b4fc;
   --err: #ff453a;
   --err-soft: rgba(255, 69, 58, 0.15);
   --err-ring: rgba(255, 69, 58, 0.28);
@@ -48,7 +50,7 @@
   color-scheme: light;
   --bg: #f5f5f7;
   --bg-glow-1: rgba(0, 122, 255, 0.065);
-  --bg-glow-2: rgba(255, 149, 0, 0.04);
+  --bg-glow-2: rgba(52, 199, 89, 0.05);
   --surface: rgba(255, 255, 255, 0.86);
   --surface-solid: #ffffff;
   --surface-hover: rgba(0, 0, 0, 0.025);
@@ -76,10 +78,12 @@
   --accent-soft: rgba(0, 122, 255, 0.1);
   --accent-ring: rgba(0, 122, 255, 0.22);
   --accent-text: #0066cc;
-  --wait: #d97706;
-  --wait-soft: rgba(255, 149, 0, 0.13);
-  --wait-ring: rgba(255, 149, 0, 0.22);
-  --wait-text: #b45309;
+  --wait: #007aff;
+  --wait-soft: rgba(0, 122, 255, 0.12);
+  --wait-ring: rgba(0, 122, 255, 0.24);
+  --wait-text: #005ecb;
+  --pin-soft: rgba(79, 70, 229, 0.10);
+  --pin-text: #4338ca;
   --err: #ff3b30;
   --err-soft: rgba(255, 59, 48, 0.11);
   --err-ring: rgba(255, 59, 48, 0.22);
@@ -632,7 +636,7 @@ body {
 .dot-waiting {
   background: var(--wait);
   box-shadow: 0 0 0 3px var(--wait-ring);
-  animation: pulseAmber 2.2s infinite;
+  animation: pulseBlue 2.2s infinite;
 }
 
 .dot-idle {
@@ -650,9 +654,9 @@ body {
   100% { box-shadow: 0 0 0 2px var(--run-ring); }
 }
 
-@keyframes pulseAmber {
+@keyframes pulseBlue {
   0% { box-shadow: 0 0 0 2px var(--wait-ring); }
-  70% { box-shadow: 0 0 0 6px rgba(255, 159, 10, 0); }
+  70% { box-shadow: 0 0 0 6px rgba(0, 122, 255, 0); }
   100% { box-shadow: 0 0 0 2px var(--wait-ring); }
 }
 
@@ -700,13 +704,13 @@ body {
 }
 
 .tag-pin {
-  color: var(--accent-text);
-  background: var(--accent-soft);
+  color: var(--pin-text);
+  background: var(--pin-soft);
 }
 
 .tag-overdue {
-  color: var(--wait-text);
-  background: var(--wait-soft);
+  color: var(--err-text);
+  background: var(--err-soft);
   font-weight: 600;
 }
 
