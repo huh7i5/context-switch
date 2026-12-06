@@ -890,8 +890,6 @@ impl FloatingHudApp {
                 });
                 if let Some(msg) = banner_msg {
                     ui.label(RichText::new(msg).size(11.5).color(pal.wait_fg));
-                } else {
-                    ui.label(RichText::new("Dynamic Island").size(11.5).color(pal.dim));
                 }
 
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {

@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.4.3] - 2026-12-06
+
+### Fixed
+- Prevented multi-line CJK and long English card summaries from slicing across a clipped 3rd line in the Windows GDI+ HUD (`src/hud_win32.rs`) by enabling `StringFormatFlagsLineLimit`, computing exact 2-line DPI metrics (`fit_wrapped_summary`), raising `truncate_chars` title bounds to prevent double-dot (`..`) artifacts, and increasing expanded panel height (`478 px`) with a visible unclipped scrollbar thumb in the right gutter.
+- Removed the static bottom-left `Dynamic Island` / `灵动岛` watermark from the expanded desktop panel footer (`src/hud_win32.rs`, `src/hud.rs`, `src/i18n.rs`), keeping the left footer clean when no toast banner is active.
+
 ## [0.4.2] - 2026-12-06
 
 ### Added

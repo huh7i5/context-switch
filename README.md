@@ -56,7 +56,7 @@ When running several AI coding agents in parallel across repositories, it is eas
 
 ### Windows Installer & Prebuilt Releases (No Python Required)
 
-Download `ContextSwitch-Setup-0.4.2-win64.exe` (Windows installer with optional auto-start; standalone native Rust binary, zero Python or GPU runtime required) or `ContextSwitch-0.4.2-win64-portable.zip` from [GitHub Releases](https://github.com/huh7i5/context-switch/releases).
+Download `ContextSwitch-Setup-0.4.3-win64.exe` (Windows installer with optional auto-start; standalone native Rust binary, zero Python or GPU runtime required) or `ContextSwitch-0.4.3-win64-portable.zip` from [GitHub Releases](https://github.com/huh7i5/context-switch/releases).
 
 Double-clicking `ContextSwitch.exe` launches the always-on-top Desktop Floating Widget directly (no browser window pops up unless you click `Web` or pass `--open`); launching it a second time wakes and focuses the floating widget cleanly.
 

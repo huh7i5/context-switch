@@ -76,6 +76,7 @@ const ALIGN_CENTER: i32 = 1;
 const ALIGN_FAR: i32 = 2;
 const TRIM_ELLIPSIS_CHAR: i32 = 3;
 const STR_FLAG_NO_WRAP: i32 = 0x0000_1000;
+const STR_FLAG_LINE_LIMIT: i32 = 0x0000_2000;
 const HTCLIENT: isize = 1;
 const WM_MOUSELEAVE: u32 = 0x02A3;
 const ES_AUTOHSCROLL: u32 = 0x0080;
@@ -94,7 +95,7 @@ const SHADOW_PAD_BOTTOM: f32 = 22.0;
 
 const ISLAND_HEIGHT: f32 = 40.0;
 const PANEL_WIDTH: f32 = 812.0;
-const PANEL_HEIGHT: f32 = 456.0;
+const PANEL_HEIGHT: f32 = 478.0;
 const PREFS_EXTRA_H: f32 = 88.0;
 const MAX_CARDS_DEFAULT: usize = 20;
 
@@ -403,7 +404,7 @@ impl GdiFontSet {
             let _ = GdipSetStringFormatTrimming(fmt_left_mid, TRIM_ELLIPSIS_CHAR);
 
             let mut fmt_left_top_wrap: *mut GpStringFormat = null_mut();
-            let _ = GdipCreateStringFormat(0, 0, &mut fmt_left_top_wrap);
+            let _ = GdipCreateStringFormat(STR_FLAG_LINE_LIMIT, 0, &mut fmt_left_top_wrap);
             let _ = GdipSetStringFormatAlign(fmt_left_top_wrap, ALIGN_NEAR);
             let _ = GdipSetStringFormatLineAlign(fmt_left_top_wrap, ALIGN_NEAR);
             let _ = GdipSetStringFormatTrimming(fmt_left_top_wrap, TRIM_ELLIPSIS_CHAR);
@@ -820,6 +821,87 @@ unsafe fn measure_text(
         );
         (bbox.Width, bbox.Height)
     }
+}
+
+unsafe fn measure_text_bounded(
+    gfx: *mut GpGraphics,
+    text: &str,
+    font: *mut GpFont,
+    max_w: f32,
+    max_h: f32,
+    fmt: *mut GpStringFormat,
+) -> (f32, f32, i32, i32) {
+    unsafe {
+        let w = wide(text);
+        let len = (w.len().saturating_sub(1)) as i32;
+        let layout = RectF {
+            X: 0.0,
+            Y: 0.0,
+            Width: max_w,
+            Height: max_h,
+        };
+        let mut bbox: RectF = std::mem::zeroed();
+        let mut fitted: i32 = 0;
+        let mut lines: i32 = 0;
+        let _ = GdipMeasureString(
+            gfx,
+            w.as_ptr(),
+            len,
+            font,
+            &layout,
+            fmt,
+            &mut bbox,
+            &mut fitted,
+            &mut lines,
+        );
+        (bbox.Width, bbox.Height, fitted, lines)
+    }
+}
+
+/// Fit multi-line text strictly within `max_h` (`fmt` using `STR_FLAG_LINE_LIMIT`),
+/// appending clean `...` when truncated so partial bottom lines never slice characters.
+unsafe fn fit_wrapped_summary(
+    gfx: *mut GpGraphics,
+    text: &str,
+    font: *mut GpFont,
+    max_w: f32,
+    one_line_h: f32,
+    two_line_h: f32,
+    fmt: *mut GpStringFormat,
+) -> (String, f32) {
+    let box_h = two_line_h + 1.0;
+    let total_u16: usize = text.chars().map(char::len_utf16).sum();
+    let (_, measured_h, fitted, _) =
+        unsafe { measure_text_bounded(gfx, text, font, max_w, box_h, fmt) };
+    if (fitted as usize) >= total_u16 {
+        return (text.to_string(), measured_h.clamp(one_line_h, two_line_h));
+    }
+
+    // Back off from fitted UTF-16 budget so `"..."` stays completely on line 2.
+    let target_u16 = (fitted as usize).saturating_sub(3);
+    let mut prefix = String::with_capacity(text.len());
+    let mut used_u16 = 0usize;
+    for ch in text.chars() {
+        let cu = ch.len_utf16();
+        if used_u16 + cu > target_u16 {
+            break;
+        }
+        prefix.push(ch);
+        used_u16 += cu;
+    }
+
+    while !prefix.is_empty() {
+        let candidate = format!("{}...", prefix.trim_end());
+        let cand_u16: usize = candidate.chars().map(char::len_utf16).sum();
+        let (_, cand_h, cand_fit, _) =
+            unsafe { measure_text_bounded(gfx, &candidate, font, max_w, box_h, fmt) };
+        if (cand_fit as usize) >= cand_u16 {
+            return (candidate, cand_h.clamp(one_line_h, two_line_h));
+        }
+        prefix.pop();
+    }
+
+    ("...".to_string(), one_line_h)
 }
 
 unsafe fn draw_text(
@@ -1707,7 +1789,7 @@ impl HudRuntime {
         let vp_x = body_l;
         let vp_y = cards_top;
         let vp_w = body_r - body_l;
-        let vp_h = (ftr_y - 6.0 * sc - vp_y).max(40.0);
+        let vp_h = (ftr_y - 8.0 * sc - vp_y).max(40.0);
 
         let all_filtered: Vec<EnrichedSession> = self
             .filtered_sessions(&snap.sessions)
@@ -1737,8 +1819,15 @@ impl HudRuntime {
                 );
             } else {
                 let col_gap = 14.0 * sc;
-                let card_gap = 11.0 * sc;
+                let card_gap = 10.0 * sc;
                 let col_w = ((vp_w - col_gap) * 0.5).floor();
+                let sum_max_w = (col_w - 46.0 * sc).max(60.0 * sc);
+                let one_line_h = measure_text(gfx, "A中", self.fonts.small, sum_max_w, self.fonts.fmt_left_top_wrap)
+                    .1
+                    .max(16.0 * sc);
+                let two_line_h = measure_text(gfx, "A中\nA中", self.fonts.small, sum_max_w, self.fonts.fmt_left_top_wrap)
+                    .1
+                    .max(one_line_h * 1.9);
                 let mut left_y: f32 = 0.0;
                 let mut right_y: f32 = 0.0;
 
@@ -1748,22 +1837,24 @@ impl HudRuntime {
                     y_offset: f32,
                     h: f32,
                     sum_h: f32,
+                    summary: String,
                 }
                 let mut placements: Vec<CardPlacement<'_>> = Vec::with_capacity(visible.len());
 
                 for s in visible {
                     let has_note = !s.note.is_empty() || matches!(&self.edit_target, Some(EditTarget::Note(id)) if id == &s.id);
                     let prog = if s.progress.is_empty() { "-" } else { &s.progress };
-                    let (_, raw_sh) = measure_text(
+                    let (summary, sum_h) = fit_wrapped_summary(
                         gfx,
                         prog,
                         self.fonts.small,
-                        col_w - 48.0 * sc,
+                        sum_max_w,
+                        one_line_h,
+                        two_line_h,
                         self.fonts.fmt_left_top_wrap,
                     );
-                    let sum_h = raw_sh.clamp(16.0 * sc, 34.0 * sc);
                     let note_h = if has_note { 30.0 * sc } else { 0.0 };
-                    let card_h = 70.0 * sc + sum_h + note_h;
+                    let card_h = 72.0 * sc + sum_h + note_h;
 
                     if left_y <= right_y {
                         placements.push(CardPlacement {
@@ -1772,6 +1863,7 @@ impl HudRuntime {
                             y_offset: left_y,
                             h: card_h,
                             sum_h,
+                            summary,
                         });
                         left_y += card_h + card_gap;
                     } else {
@@ -1781,12 +1873,15 @@ impl HudRuntime {
                             y_offset: right_y,
                             h: card_h,
                             sum_h,
+                            summary,
                         });
                         right_y += card_h + card_gap;
                     }
                 }
 
-                let mut total_h = left_y.max(right_y).max(0.0);
+                let max_col_y = left_y.max(right_y);
+                let cards_bottom = if max_col_y > card_gap { max_col_y - card_gap } else { max_col_y };
+                let mut total_h = cards_bottom.max(0.0);
                 if overflow > 0 {
                     total_h += 38.0 * sc;
                 }
@@ -1801,6 +1896,7 @@ impl HudRuntime {
                     self.paint_card(
                         gfx,
                         cp.session,
+                        &cp.summary,
                         cp.x,
                         cy,
                         col_w,
@@ -1821,7 +1917,7 @@ impl HudRuntime {
                     let bw = (measure_text(gfx, &more_txt, self.fonts.small_bold, 240.0 * sc, self.fonts.fmt_left_mid).0 + 26.0 * sc).max(148.0 * sc);
                     let bh = 26.0 * sc;
                     let bx = vp_x + (vp_w - bw) * 0.5;
-                    let by = vp_y + left_y.max(right_y) + 2.0 * sc - self.scroll_y;
+                    let by = vp_y + cards_bottom + 8.0 * sc - self.scroll_y;
                     if by + bh >= vp_y && by <= vp_y + vp_h {
                         let bid = push_hit(&mut self.hit_regions, &mut next_id, (bx, by, bx + bw, by + bh), HitAction::ShowAllCards, true);
                         fill_round_rect(
@@ -1844,37 +1940,33 @@ impl HudRuntime {
                         );
                     }
                 }
-
-                // Subtle scrollbar thumb if scrollable
-                if self.max_scroll_y > 1.0 {
-                    let ratio = (vp_h / total_h).clamp(0.15, 0.9);
-                    let thumb_h = vp_h * ratio;
-                    let thumb_y = vp_y + (self.scroll_y / self.max_scroll_y) * (vp_h - thumb_h);
-                    fill_round_rect(
-                        gfx,
-                        vp_x + vp_w + 3.0 * sc,
-                        thumb_y,
-                        3.5 * sc,
-                        thumb_h,
-                        1.75 * sc,
-                        pal.dim,
-                    );
-                }
             }
             let _ = GdipResetClip(gfx);
+
+            // Sleek scrollbar indicator drawn in the right gutter outside card clipping
+            if self.max_scroll_y > 1.0 {
+                let total_h = vp_h + self.max_scroll_y;
+                let ratio = (vp_h / total_h).clamp(0.16, 0.9);
+                let thumb_h = vp_h * ratio;
+                let thumb_y = vp_y + (self.scroll_y / self.max_scroll_y) * (vp_h - thumb_h);
+                let track_x = vp_x + vp_w + 4.5 * sc;
+                fill_round_rect(gfx, track_x, vp_y, 3.5 * sc, vp_h, 1.75 * sc, pal.control);
+                fill_round_rect(gfx, track_x, thumb_y, 3.5 * sc, thumb_h, 1.75 * sc, pal.dim);
+            }
         }
 
-        // Footer bar
+        // Footer bar (left side stays clean unless showing an active status banner)
         unsafe {
-            let banner = self.banner_msg.as_deref();
-            draw_text(
-                gfx,
-                banner.unwrap_or(tr.footer_brand),
-                self.fonts.small,
-                RectF { X: body_l, Y: ftr_y, Width: 260.0 * sc, Height: 30.0 * sc },
-                self.fonts.fmt_left_mid,
-                if banner.is_some() { pal.wait_fg } else { pal.dim },
-            );
+            if let Some(banner) = self.banner_msg.as_deref() {
+                draw_text(
+                    gfx,
+                    banner,
+                    self.fonts.small,
+                    RectF { X: body_l, Y: ftr_y, Width: 260.0 * sc, Height: 30.0 * sc },
+                    self.fonts.fmt_left_mid,
+                    pal.wait_fg,
+                );
+            }
 
             let theme_lbl = if self.theme == "light" { tr.dark_lbl } else { tr.light_lbl };
             let src_lbl = if self.source_filter == "all" {
@@ -1924,6 +2016,7 @@ impl HudRuntime {
         &mut self,
         gfx: *mut GpGraphics,
         s: &EnrichedSession,
+        summary_text: &str,
         x: f32,
         y: f32,
         w: f32,
@@ -2023,7 +2116,7 @@ impl HudRuntime {
 
                 let (age_w, _) = measure_text(gfx, &age_txt, self.fonts.small, 60.0 * sc, self.fonts.fmt_left_mid);
                 let max_tw = (ack_x - content_x - age_w - 10.0 * sc).max(60.0 * sc);
-                let title_disp = truncate_chars(&s.title, 36);
+                let title_disp = truncate_chars(&s.title, 72);
                 let (tw, _) = measure_text(gfx, &title_disp, self.fonts.title, max_tw, self.fonts.fmt_left_mid);
                 let draw_tw = tw.min(max_tw);
                 draw_text(
@@ -2049,7 +2142,7 @@ impl HudRuntime {
                 let title_col = if s.status == Status::Idle { pal.text_sec } else { pal.text };
                 draw_text(
                     gfx,
-                    &truncate_chars(&s.title, 38),
+                    &truncate_chars(&s.title, 72),
                     title_font,
                     RectF { X: content_x, Y: y + 8.0 * sc, Width: max_tw, Height: 24.0 * sc },
                     self.fonts.fmt_left_mid,
@@ -2065,14 +2158,13 @@ impl HudRuntime {
                 );
             }
 
-            // Row 2: Clean 1-2 line summary
+            // Row 2: Clean 1-2 line summary strictly bounded via STR_FLAG_LINE_LIMIT
             let sum_y = y + 34.0 * sc;
-            let prog = if s.progress.is_empty() { "-" } else { &s.progress };
             draw_text(
                 gfx,
-                prog,
+                summary_text,
                 self.fonts.small,
-                RectF { X: content_x, Y: sum_y, Width: right_lim - content_x - 2.0 * sc, Height: sum_h + 2.0 * sc },
+                RectF { X: content_x, Y: sum_y, Width: right_lim - content_x - 2.0 * sc, Height: sum_h + 1.0 * sc },
                 self.fonts.fmt_left_top_wrap,
                 if s.status == Status::Idle { pal.muted } else { pal.text_sec },
             );
@@ -2080,7 +2172,7 @@ impl HudRuntime {
             // Row 3: Optional NEXT Note strip
             let is_editing = matches!(&self.edit_target, Some(EditTarget::Note(id)) if id == &s.id);
             let show_note = !s.note.is_empty() || is_editing;
-            let mut meta_y = sum_y + sum_h + 8.0 * sc;
+            let mut meta_y = sum_y + sum_h + 9.0 * sc;
 
             if show_note {
                 let ny = sum_y + sum_h + 6.0 * sc;
@@ -3534,6 +3626,52 @@ pub fn render_demo_previews(engine: &ContextEngine, out_dir: &Path) -> Result<()
         rt.paint_and_present(false);
         if let Some(s) = rt.surface.as_ref() {
             let _ = write_bmp32(&out_dir.join("panel_zh_prefs_glass.bmp"), s.phys_w, s.phys_h, &s.copy_bgra());
+        }
+
+        // 5. Realistic long-CJK multi-card stress preview (verifying 2-line limit, title ellipsis, clean footer, scrollbar)
+        rt.show_prefs = false;
+        rt.engine.store.update_settings(&crate::store::SettingsPatch {
+            opacity: Some(100),
+            language: Some("zh-CN".to_string()),
+            ..Default::default()
+        });
+        for (idx, title, prog) in [
+            (
+                "cjk-1",
+                "ContextSwitch Opacity & Simplified Chinese Localization Upgrade",
+                "已完成 ContextSwitch v0.4.2 的全部实现、测试验证、Windows 本地重装与 GitHub 发布：1. 本次新增功能与修改详情 — 持久化与跨端实时同步",
+            ),
+            (
+                "cjk-2",
+                "V 7.1 交易流水数据库（bstock_trades.db）与 Strategy Monitor",
+                "一句话怎么操作：现在继续保持当前 5 个底仓与现金理财配置不动，绝不追盘外已经偏贵的标的，也不额外加杠杆，继续观察明日开盘走势",
+            ),
+            (
+                "cjk-3",
+                "硕士学位论文答辩 PPT 改造方案（上海理工大学模板兼容版）",
+                "已基于 11 月 30 日 15 页版完整同步并生成全新 20 页（16:9 宽屏）第四章专题汇报 PPT，严格沿用原版的暖灰底色与三色标签体系",
+            ),
+            (
+                "cjk-4",
+                "Read D:\\interview\\job_sync_profile.md and verify updates",
+                "已完成 2026-12-06 晚间双源同步 + 公网自主寻源 + 官网 Playwright 核验与图表更新，在午后 325 家基线基础上净增 4 家经官网实测确认的企业",
+            ),
+        ] {
+            rt.engine.ingest_webhook(
+                &serde_json::json!({
+                    "id": idx,
+                    "title": title,
+                    "source": "antigravity",
+                    "status": "idle",
+                    "progress": prog,
+                }),
+                Some(prev_anchor - 20.0),
+            );
+        }
+        rt.engine.poll_once(Some(prev_anchor), false);
+        rt.paint_and_present(false);
+        if let Some(s) = rt.surface.as_ref() {
+            let _ = write_bmp32(&out_dir.join("panel_zh_long_cjk_scroll.bmp"), s.phys_w, s.phys_h, &s.copy_bgra());
         }
 
         rt.fonts.destroy();
