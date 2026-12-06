@@ -90,12 +90,12 @@
     <section id="settings-bar" class="glass-panel settings-bar hidden" aria-label="Preferences">
       <div class="prefs-grid">
         <label class="pref-item pref-number">
-          <span class="pref-label">Stale alert (min)</span>
+          <span id="lbl-pref-stale" class="pref-label">Stale alert (min)</span>
           <input id="pref-stale" type="number" min="1" max="240" value="15" />
         </label>
 
         <label class="pref-item switch-item">
-          <span class="pref-label">Desktop alerts</span>
+          <span id="lbl-pref-toast" class="pref-label">Desktop alerts</span>
           <span class="switch">
             <input id="pref-toast" type="checkbox" checked />
             <span class="switch-track"></span>
@@ -103,7 +103,7 @@
         </label>
 
         <label class="pref-item switch-item">
-          <span class="pref-label">Subagents</span>
+          <span id="lbl-pref-subagents" class="pref-label">Subagents</span>
           <span class="switch">
             <input id="pref-subagents" type="checkbox" />
             <span class="switch-track"></span>
@@ -111,12 +111,26 @@
         </label>
 
         <label class="pref-item switch-item">
-          <span class="pref-label">Show hidden</span>
+          <span id="lbl-pref-hidden" class="pref-label">Show hidden</span>
           <span class="switch">
             <input id="pref-hidden" type="checkbox" />
             <span class="switch-track"></span>
           </span>
         </label>
+
+        <label class="pref-item pref-range" for="pref-opacity">
+          <span id="lbl-pref-opacity" class="pref-label">Opacity</span>
+          <input id="pref-opacity" type="range" min="45" max="100" step="1" value="100" />
+          <span id="pref-opacity-val" class="pref-range-val">100%</span>
+        </label>
+
+        <div class="pref-item pref-lang" role="group" aria-labelledby="lbl-pref-lang">
+          <span id="lbl-pref-lang" class="pref-label">Language</span>
+          <div id="lang-switch" class="lang-seg">
+            <button type="button" class="lang-btn active" data-lang="en" aria-pressed="true">EN</button>
+            <button type="button" class="lang-btn" data-lang="zh-CN" aria-pressed="false">简体中文</button>
+          </div>
+        </div>
       </div>
       <div id="repo-chips" class="repo-chips"></div>
     </section>

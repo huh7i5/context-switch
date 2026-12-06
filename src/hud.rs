@@ -1,6 +1,7 @@
 //! Pure White Dynamic Island & Wide 2-Column Bento Apple Card HUD in egui/eframe.
 
 use crate::engine::ContextEngine;
+use crate::i18n::UiStrings;
 use crate::models::{truncate_chars, EnrichedSession, SnapshotPayload, Status};
 use crate::server::open_url_in_browser;
 use crate::source_icons::source_brand;
@@ -23,7 +24,7 @@ const SHADOW_PAD_BOTTOM: f32 = 22.0;
 const ISLAND_HEIGHT: f32 = 40.0;
 const PANEL_WIDTH: f32 = 812.0;
 const PANEL_HEIGHT: f32 = 456.0;
-const PREFS_EXTRA_H: f32 = 64.0;
+const PREFS_EXTRA_H: f32 = 94.0;
 const MAX_CARDS_DEFAULT: usize = 20;
 
 #[derive(Clone, Copy)]
@@ -748,21 +749,22 @@ impl FloatingHudApp {
 
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = 8.0;
+                    let tr = UiStrings::for_lang(&snap.settings.language);
                     let prefs_btn = pill_action_button(
                         ui,
-                        "Prefs",
+                        tr.prefs,
                         self.show_prefs,
                         pal,
                     );
                     if prefs_btn.clicked() {
                         trigger_toggle_prefs = true;
                     }
-                    if pill_action_button(ui, "+Repo", false, pal).clicked() {
+                    if pill_action_button(ui, tr.add_repo, false, pal).clicked() {
                         trigger_pick_repo = true;
                     }
                     let ack_has_pending = snap.counts.waiting > 0;
                     let ack_btn = egui::Button::new(
-                        RichText::new("Ack All")
+                        RichText::new(tr.ack_all)
                             .size(12.0)
                             .color(if ack_has_pending { pal.wait_fg } else { pal.text_sec }),
                     )
@@ -800,10 +802,11 @@ impl FloatingHudApp {
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
                     if visible.is_empty() {
+                        let tr = UiStrings::for_lang(&snap.settings.language);
                         ui.add_space(48.0);
                         ui.vertical_centered(|ui| {
                             ui.label(
-                                RichText::new("All clear. No matching active contexts.")
+                                RichText::new(tr.empty_cards)
                                     .size(13.0)
                                     .color(pal.muted),
                             );
@@ -982,6 +985,7 @@ impl FloatingHudApp {
     }
 
     fn render_prefs_drawer(&mut self, ui: &mut egui::Ui, snap: &SnapshotPayload, pal: ThemePalette) {
+        let tr = UiStrings::for_lang(&snap.settings.language);
         Frame::new()
             .fill(pal.card)
             .stroke(Stroke::new(1.0, pal.card_border))
@@ -989,7 +993,7 @@ impl FloatingHudApp {
             .inner_margin(Margin::symmetric(12, 8))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("Stale (min):").size(11.5).color(pal.text_sec));
+                    ui.label(RichText::new(tr.stale_label).size(11.5).color(pal.text_sec));
                     let resp = ui.add_sized(
                         [38.0, 20.0],
                         TextEdit::singleline(&mut self.stale_buf),
@@ -1008,7 +1012,7 @@ impl FloatingHudApp {
                     }
 
                     let mut sound = snap.settings.sound;
-                    if ui.checkbox(&mut sound, RichText::new("Sound").size(11.5).color(pal.text_sec)).changed() {
+                    if ui.checkbox(&mut sound, RichText::new(tr.sound_label).size(11.5).color(pal.text_sec)).changed() {
                         self.engine.store.update_settings(&crate::store::SettingsPatch {
                             sound: Some(sound),
                             ..Default::default()
@@ -1016,7 +1020,7 @@ impl FloatingHudApp {
                         self.engine.poll_once(None, false);
                     }
                     let mut toast = snap.settings.toast;
-                    if ui.checkbox(&mut toast, RichText::new("Alerts").size(11.5).color(pal.text_sec)).changed() {
+                    if ui.checkbox(&mut toast, RichText::new(tr.alerts_label).size(11.5).color(pal.text_sec)).changed() {
                         self.engine.store.update_settings(&crate::store::SettingsPatch {
                             toast: Some(toast),
                             ..Default::default()
@@ -1024,22 +1028,47 @@ impl FloatingHudApp {
                         self.engine.poll_once(None, false);
                     }
                     let mut sub = snap.settings.show_subagents;
-                    if ui.checkbox(&mut sub, RichText::new("Subagents").size(11.5).color(pal.text_sec)).changed() {
+                    if ui.checkbox(&mut sub, RichText::new(tr.subagents_label).size(11.5).color(pal.text_sec)).changed() {
                         self.engine.store.update_settings(&crate::store::SettingsPatch {
                             show_subagents: Some(sub),
                             ..Default::default()
                         });
                         self.engine.poll_once(None, false);
                     }
-                    if ui.checkbox(&mut self.show_hidden, RichText::new("Hidden").size(11.5).color(pal.text_sec)).changed() {
+                    if ui.checkbox(&mut self.show_hidden, RichText::new(tr.hidden_label).size(11.5).color(pal.text_sec)).changed() {
                         self.pending_reposync = true;
+                    }
+                });
+
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(tr.opacity_label).size(11.5).color(pal.text_sec));
+                    let mut op = snap.settings.opacity;
+                    if ui.add(egui::Slider::new(&mut op, 45..=100).suffix("%")).changed() {
+                        self.engine.store.update_settings(&crate::store::SettingsPatch {
+                            opacity: Some(op),
+                            ..Default::default()
+                        });
+                        self.engine.poll_once(None, false);
+                    }
+                    ui.add_space(12.0);
+                    ui.label(RichText::new(tr.language_label).size(11.5).color(pal.text_sec));
+                    for (code, lbl) in [("en", "EN"), ("zh-CN", "简体中文")] {
+                        let active = snap.settings.language == code;
+                        if ui.selectable_label(active, RichText::new(lbl).size(11.5)).clicked() {
+                            self.engine.store.update_settings(&crate::store::SettingsPatch {
+                                language: Some(code.to_string()),
+                                ..Default::default()
+                            });
+                            self.engine.poll_once(None, false);
+                        }
                     }
                 });
 
                 if !snap.watched_repos.is_empty() {
                     ui.add_space(4.0);
                     ui.horizontal_wrapped(|ui| {
-                        ui.label(RichText::new("Repos:").size(11.0).color(pal.dim));
+                        ui.label(RichText::new(tr.repos_prefix).size(11.0).color(pal.dim));
                         for rp in &snap.watched_repos {
                             let short = PathBuf::from(rp)
                                 .file_name()

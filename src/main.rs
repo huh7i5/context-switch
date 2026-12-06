@@ -6,6 +6,7 @@ mod engine;
 mod hud;
 #[cfg(windows)]
 mod hud_win32;
+mod i18n;
 mod models;
 mod notifier;
 mod server;

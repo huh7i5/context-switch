@@ -435,7 +435,7 @@ impl ContextEngine {
                 ));
             }
             sig.push_str(&format!(
-                "#c:{},{},{},{},{}#s:{},{},{},{},{:.2}#r:{:?}",
+                "#c:{},{},{},{},{}#s:{},{},{},{},{:.2},{},{}#r:{:?}",
                 counts.running,
                 counts.waiting,
                 counts.idle,
@@ -446,6 +446,8 @@ impl ContextEngine {
                 state.settings.stale_minutes,
                 state.settings.show_subagents,
                 state.settings.poll_seconds,
+                state.settings.opacity,
+                state.settings.language,
                 state.watched_repos
             ));
 

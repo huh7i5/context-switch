@@ -2,6 +2,7 @@
 //! Zero GPU/OpenGL driver dependencies (~8-15 MB total memory, per-pixel antialiased drop shadows).
 
 use crate::engine::ContextEngine;
+use crate::i18n::UiStrings;
 use crate::models::{truncate_chars, EnrichedSession, SnapshotPayload, Status};
 use crate::server::{open_local_folder, open_url_in_browser};
 use crate::source_icons::{source_brand, IconGeometry};
@@ -25,8 +26,8 @@ use windows_sys::Win32::Graphics::GdiPlus::{
     GdipCreatePen1, GdipCreateSolidFill, GdipCreateStringFormat, GdipDeleteBrush, GdipDeleteFont,
     GdipDeleteFontFamily, GdipDeleteGraphics, GdipDeletePath, GdipDeletePen,
     GdipDeleteStringFormat, GdipDrawLine, GdipDrawPath, GdipDrawString, GdipFillEllipse,
-    GdipFillPath, GdipGraphicsClear, GdipMeasureString, GdipResetClip, GdipSetClipRect,
-    GdipSetLinePresetBlend, GdipSetSmoothingMode, GdipSetStringFormatAlign,
+    GdipFillPath, GdipFillRectangle, GdipGraphicsClear, GdipMeasureString, GdipResetClip,
+    GdipSetClipRect, GdipSetLinePresetBlend, GdipSetSmoothingMode, GdipSetStringFormatAlign,
     GdipSetStringFormatLineAlign, GdipSetStringFormatTrimming, GdipSetTextRenderingHint,
     GdipStartPathFigure, GdiplusShutdown, GdiplusStartup, GdiplusStartupInput, GpBrush, GpFont,
     GpFontFamily, GpGraphics, GpLineGradient, GpPath, GpPen, GpSolidFill, GpStringFormat, PointF,
@@ -94,7 +95,7 @@ const SHADOW_PAD_BOTTOM: f32 = 22.0;
 const ISLAND_HEIGHT: f32 = 40.0;
 const PANEL_WIDTH: f32 = 812.0;
 const PANEL_HEIGHT: f32 = 456.0;
-const PREFS_EXTRA_H: f32 = 58.0;
+const PREFS_EXTRA_H: f32 = 88.0;
 const MAX_CARDS_DEFAULT: usize = 20;
 
 const CMD_TOGGLE_EXPAND: u32 = 1001;
@@ -169,7 +170,43 @@ struct WinPalette {
     shadow_alphas: [u8; 4],
 }
 
+#[inline]
+fn scale_alpha(color: u32, factor: f32) -> u32 {
+    let a = ((color >> 24) & 0xFF) as f32;
+    let na = (a * factor).round().clamp(0.0, 255.0) as u32;
+    (na << 24) | (color & 0x00FF_FFFF)
+}
+
 impl WinPalette {
+    fn with_opacity(mut self, opacity_pct: u8) -> Self {
+        let pct = opacity_pct.clamp(45, 100);
+        if pct >= 100 {
+            return self;
+        }
+        let t = (pct as f32) / 100.0;
+        let card_f = (t + 0.16 * (1.0 - t)).clamp(t, 1.0);
+        let sub_f = (t + 0.24 * (1.0 - t)).clamp(t, 1.0);
+        self.surface = scale_alpha(self.surface, t);
+        self.panel = scale_alpha(self.panel, t);
+        self.card = scale_alpha(self.card, card_f);
+        self.control = scale_alpha(self.control, sub_f);
+        self.control_hover = scale_alpha(self.control_hover, sub_f);
+        self.segment_bg = scale_alpha(self.segment_bg, sub_f);
+        self.segment_active = scale_alpha(self.segment_active, card_f);
+        self.input_bg = scale_alpha(self.input_bg, sub_f);
+        self.note_bg = scale_alpha(self.note_bg, card_f);
+        self.wait_bg = scale_alpha(self.wait_bg, sub_f);
+        self.wait_bg_hover = scale_alpha(self.wait_bg_hover, sub_f);
+        self.overdue_bg = scale_alpha(self.overdue_bg, sub_f);
+        self.pin_bg = scale_alpha(self.pin_bg, sub_f);
+        self.card_shadow = scale_alpha(self.card_shadow, t);
+        self.card_specular = scale_alpha(self.card_specular, t);
+        for a in &mut self.shadow_alphas {
+            *a = ((*a as f32) * t).round().clamp(0.0, 255.0) as u8;
+        }
+        self
+    }
+
     const fn light() -> Self {
         Self {
             surface: rgb(255, 255, 255),
@@ -269,19 +306,6 @@ fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
-fn format_age(updated_at: f64, server_time: f64) -> String {
-    let diff = (server_time - updated_at).max(0.0) as u64;
-    if diff < 60 {
-        "<1m".into()
-    } else if diff < 3600 {
-        format!("{}m", diff / 60)
-    } else if diff < 86400 {
-        format!("{}h", diff / 3600)
-    } else {
-        format!("{}d", diff / 86400)
-    }
-}
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum StatusFilter {
     All,
@@ -298,6 +322,9 @@ enum HitAction {
     PickRepo,
     TogglePrefs,
     SaveStaleRect(f32, f32, f32, f32, i64),
+    StepOpacity(i8),
+    OpacityTrack,
+    SetLanguage(&'static str),
     ToggleSound,
     ToggleToast,
     ToggleSubagents,
@@ -734,6 +761,16 @@ unsafe fn paint_source_icon(
     }
 }
 
+unsafe fn fill_rect(gfx: *mut GpGraphics, x: f32, y: f32, w: f32, h: f32, color: u32) {
+    unsafe {
+        let mut brush: *mut GpSolidFill = null_mut();
+        if GdipCreateSolidFill(color, &mut brush) == 0 && !brush.is_null() {
+            let _ = GdipFillRectangle(gfx, brush as *mut GpBrush, x, y, w, h);
+            let _ = GdipDeleteBrush(brush as *mut GpBrush);
+        }
+    }
+}
+
 unsafe fn draw_line_seg(gfx: *mut GpGraphics, x1: f32, y1: f32, x2: f32, y2: f32, color: u32, width: f32) {
     unsafe {
         let mut pen: *mut GpPen = null_mut();
@@ -850,6 +887,10 @@ struct HudRuntime {
 
     pressing: bool,
     dragging: bool,
+    dragging_opacity: bool,
+    preview_opacity: Option<u8>,
+    opacity_slider_rect: Option<(f32, f32, f32, f32)>,
+    opacity_track: Option<(f32, f32)>,
     press_screen_x: i32,
     press_screen_y: i32,
     drag_orig_x: i32,
@@ -866,29 +907,59 @@ thread_local! {
 }
 
 impl HudRuntime {
-    fn pal(&self) -> WinPalette {
-        if self.theme == "dark" {
+    fn active_opacity(&self, snap: &SnapshotPayload) -> u8 {
+        self.preview_opacity.unwrap_or(snap.settings.opacity).clamp(45, 100)
+    }
+
+    fn pal(&self, opacity_pct: u8) -> WinPalette {
+        let base = if self.theme == "dark" {
             WinPalette::dark()
         } else {
             WinPalette::light()
+        };
+        base.with_opacity(opacity_pct)
+    }
+
+    fn window_blend_alpha(opacity_pct: u8) -> u8 {
+        let t = (opacity_pct.clamp(45, 100) as f32) / 100.0;
+        (218.0 + 37.0 * t).round().clamp(218.0, 255.0) as u8
+    }
+
+    fn set_opacity_from_x(&mut self, mx: f32) {
+        let Some((track_x, track_w)) = self.opacity_track else {
+            return;
+        };
+        if track_w <= 1.0 {
+            return;
+        }
+        let ratio = ((mx - track_x) / track_w).clamp(0.0, 1.0);
+        let pct = (45.0 + ratio * 55.0).round().clamp(45.0, 100.0) as u8;
+        if self.preview_opacity != Some(pct) {
+            self.preview_opacity = Some(pct);
+            unsafe { self.paint_and_present(false) };
         }
     }
 
     fn logical_island_size(&self, snap: &SnapshotPayload) -> (f32, f32) {
+        let tr = UiStrings::for_lang(&snap.settings.language);
         let active_n = snap
             .sessions
             .iter()
             .filter(|s| !s.hidden && matches!(s.status, Status::Running | Status::Waiting | Status::Error))
             .count()
             .min(7);
-        let txt = island_summary_text(snap);
+        let txt = island_summary_text(snap, &tr);
         let dots_w = if active_n == 0 {
             22.0
         } else {
             (active_n as f32) * 19.0 + 10.0
         };
-        let txt_w = (txt.chars().count() as f32) * 6.9 + 18.0;
-        let pill_w = (16.0 + dots_w + txt_w + 38.0).clamp(290.0, 396.0);
+        let cjk_w: f32 = txt
+            .chars()
+            .map(|c| if c.is_ascii() { 6.9 } else { 12.4 })
+            .sum();
+        let txt_w = cjk_w + 20.0;
+        let pill_w = (16.0 + dots_w + txt_w + 38.0).clamp(290.0, 420.0);
         (
             pill_w + SHADOW_PAD_X * 2.0,
             ISLAND_HEIGHT + SHADOW_PAD_TOP + SHADOW_PAD_BOTTOM,
@@ -983,6 +1054,8 @@ impl HudRuntime {
 
         self.hit_regions.clear();
         self.dot_hits.clear();
+        self.opacity_slider_rect = None;
+        self.opacity_track = None;
 
         unsafe {
             let mut gfx: *mut GpGraphics = null_mut();
@@ -1007,10 +1080,11 @@ impl HudRuntime {
                 };
                 let sz = SIZE { cx: pw, cy: ph };
                 let pt_src = POINT { x: 0, y: 0 };
+                let opacity = self.active_opacity(&snap);
                 let blend = BLENDFUNCTION {
                     BlendOp: AC_SRC_OVER as u8,
                     BlendFlags: 0,
-                    SourceConstantAlpha: 255,
+                    SourceConstantAlpha: Self::window_blend_alpha(opacity),
                     AlphaFormat: AC_SRC_ALPHA as u8,
                 };
                 let _ = UpdateLayeredWindow(
@@ -1037,7 +1111,9 @@ impl HudRuntime {
     }
 
     unsafe fn paint_collapsed(&mut self, gfx: *mut GpGraphics, snap: &SnapshotPayload) {
-        let pal = self.pal();
+        let opacity = self.active_opacity(snap);
+        let pal = self.pal(opacity);
+        let tr = UiStrings::for_lang(&snap.settings.language);
         let sc = self.scale;
         let (lw, _) = self.logical_island_size(snap);
         let pill_w = (lw - SHADOW_PAD_X * 2.0) * sc;
@@ -1129,7 +1205,7 @@ impl HudRuntime {
                 }
             }
 
-            let summary = island_summary_text(snap);
+            let summary = island_summary_text(snap, &tr);
             let txt_col = if active.is_empty() { pal.muted } else { pal.text };
             draw_text(
                 gfx,
@@ -1167,7 +1243,9 @@ impl HudRuntime {
     }
 
     unsafe fn paint_expanded(&mut self, gfx: *mut GpGraphics, snap: &SnapshotPayload) {
-        let pal = self.pal();
+        let opacity = self.active_opacity(snap);
+        let pal = self.pal(opacity);
+        let tr = UiStrings::for_lang(&snap.settings.language);
         let sc = self.scale;
         let extra_h = if self.show_prefs { PREFS_EXTRA_H } else { 0.0 };
         let pw = PANEL_WIDTH * sc;
@@ -1188,15 +1266,11 @@ impl HudRuntime {
                 pal.shadow_base,
                 pal.shadow_alphas,
             );
-            fill_round_rect(gfx, px, py, pw, ph, win_r, pal.panel);
-
-            // Header bar (white rounded top)
             let hdr_h = 42.0 * sc;
-            fill_round_rect_corners(gfx, px, py, pw, hdr_h, win_r, win_r, 0.0, 0.0, pal.surface);
-
-            // Footer bar (white rounded bottom)
             let ftr_h = 30.0 * sc;
             let ftr_y = py + ph - ftr_h;
+            fill_round_rect_corners(gfx, px, py, pw, hdr_h, win_r, win_r, 0.0, 0.0, pal.surface);
+            fill_rect(gfx, px, py + hdr_h, pw, (ftr_y - (py + hdr_h)).max(1.0), pal.panel);
             fill_round_rect_corners(gfx, px, ftr_y, pw, ftr_h, 0.0, 0.0, win_r, win_r, pal.surface);
 
             draw_line_seg(gfx, px, py + hdr_h, px + pw, py + hdr_h, pal.divider, 1.0 * sc);
@@ -1234,7 +1308,7 @@ impl HudRuntime {
                 if snap.counts.running > 0 { pal.run } else { pal.idle_dot },
             );
             hx += 13.0 * sc;
-            let run_txt = format!("RUN {}", snap.counts.running);
+            let run_txt = format!("{} {}", tr.run_prefix, snap.counts.running);
             let (rw, _) = measure_text(gfx, &run_txt, self.fonts.ui_bold, 120.0 * sc, self.fonts.fmt_left_mid);
             draw_text(
                 gfx,
@@ -1254,7 +1328,7 @@ impl HudRuntime {
                 if snap.counts.waiting > 0 { pal.wait } else { pal.idle_dot },
             );
             hx += 13.0 * sc;
-            let wait_txt = format!("WAIT {}", snap.counts.waiting);
+            let wait_txt = format!("{} {}", tr.wait_prefix, snap.counts.waiting);
             let (ww, _) = measure_text(gfx, &wait_txt, self.fonts.ui_bold, 120.0 * sc, self.fonts.fmt_left_mid);
             draw_text(
                 gfx,
@@ -1269,7 +1343,7 @@ impl HudRuntime {
             if snap.counts.error > 0 {
                 fill_circle(gfx, hx + 4.0 * sc, hy, 4.5 * sc, pal.err);
                 hx += 13.0 * sc;
-                let err_txt = format!("ERR {}", snap.counts.error);
+                let err_txt = format!("{} {}", tr.err_prefix, snap.counts.error);
                 let (ew, _) = measure_text(gfx, &err_txt, self.fonts.ui_bold, 120.0 * sc, self.fonts.fmt_left_mid);
                 draw_text(
                     gfx,
@@ -1287,7 +1361,7 @@ impl HudRuntime {
                 .iter()
                 .find(|s| !s.hidden && matches!(s.status, Status::Error | Status::Waiting | Status::Running))
                 .map(|s| truncate_chars(&s.title, 34))
-                .unwrap_or_else(|| "All clear".into());
+                .unwrap_or_else(|| tr.all_clear.to_string());
             draw_text(
                 gfx,
                 &format!("·   {focus_title}"),
@@ -1322,18 +1396,24 @@ impl HudRuntime {
         let body_r = px + pw - 14.0 * sc;
 
         unsafe {
-            let tabs = [
-                (StatusFilter::All, "All", 40.0),
-                (StatusFilter::Waiting, "Wait", 44.0),
-                (StatusFilter::Running, "Run", 42.0),
-                (StatusFilter::Pinned, "Pin", 40.0),
+            let tab_defs = [
+                (StatusFilter::All, tr.tab_all),
+                (StatusFilter::Waiting, tr.tab_wait),
+                (StatusFilter::Running, tr.tab_run),
+                (StatusFilter::Pinned, tr.tab_pin),
             ];
-            let seg_w = (tabs.iter().map(|t| t.2).sum::<f32>() + 6.0) * sc;
+            let tabs: Vec<(StatusFilter, &str, f32)> = tab_defs
+                .iter()
+                .map(|&(tab, lbl)| {
+                    let mw = measure_text(gfx, lbl, self.fonts.small_bold, 90.0 * sc, self.fonts.fmt_left_mid).0;
+                    (tab, lbl, (mw + 18.0 * sc).max(40.0 * sc))
+                })
+                .collect();
+            let seg_w = tabs.iter().map(|t| t.2).sum::<f32>() + 6.0 * sc;
             fill_round_rect(gfx, body_l, tb_y, seg_w, tb_h, 14.0 * sc, pal.segment_bg);
 
             let mut tx = body_l + 3.0 * sc;
-            for (tab, lbl, lw) in tabs {
-                let tw = lw * sc;
+            for (tab, lbl, tw) in tabs {
                 let active = self.status_filter == tab;
                 let tab_rect = (tx, tb_y + 2.0 * sc, tx + tw, tb_y + tb_h - 2.0 * sc);
                 let tid = push_hit(&mut self.hit_regions, &mut next_id, tab_rect, HitAction::SetFilter(tab), true);
@@ -1357,10 +1437,14 @@ impl HudRuntime {
             // Right utility pill buttons: Prefs, +Repo, Ack All
             let mut rx = body_r;
             let ack_active = snap.counts.waiting > 0;
+            let btn_w = |lbl: &str, min_w: f32| -> f32 {
+                (measure_text(gfx, lbl, self.fonts.small_bold, 120.0 * sc, self.fonts.fmt_left_mid).0 + 20.0 * sc)
+                    .max(min_w * sc)
+            };
             let right_btns = [
-                ("Prefs", 50.0 * sc, HitAction::TogglePrefs, self.show_prefs, false),
-                ("+Repo", 54.0 * sc, HitAction::PickRepo, false, false),
-                ("Ack All", 62.0 * sc, HitAction::AckAll, false, ack_active),
+                (tr.prefs, btn_w(tr.prefs, 50.0), HitAction::TogglePrefs, self.show_prefs, false),
+                (tr.add_repo, btn_w(tr.add_repo, 54.0), HitAction::PickRepo, false, false),
+                (tr.ack_all, btn_w(tr.ack_all, 62.0), HitAction::AckAll, false, ack_active),
             ];
             for (lbl, bw, act, is_on, is_wait_tint) in right_btns {
                 let bx = rx - bw;
@@ -1404,15 +1488,16 @@ impl HudRuntime {
                 stroke_round_rect(gfx, body_l, cards_top, p_w, p_h, 10.0 * sc, pal.card_border, 1.0 * sc);
 
                 let row1_y = cards_top + 6.0 * sc;
+                let stale_lbl_w = measure_text(gfx, tr.stale_label, self.fonts.small, 110.0 * sc, self.fonts.fmt_left_mid).0 + 4.0 * sc;
                 draw_text(
                     gfx,
-                    "Stale (min):",
+                    tr.stale_label,
                     self.fonts.small,
-                    RectF { X: body_l + 10.0 * sc, Y: row1_y, Width: 72.0 * sc, Height: 20.0 * sc },
+                    RectF { X: body_l + 10.0 * sc, Y: row1_y, Width: stale_lbl_w, Height: 20.0 * sc },
                     self.fonts.fmt_left_mid,
                     pal.text_sec,
                 );
-                let sx = body_l + 82.0 * sc;
+                let sx = body_l + 10.0 * sc + stale_lbl_w + 4.0 * sc;
                 let sw = 36.0 * sc;
                 let sh = 20.0 * sc;
                 let stale_rect = (sx, row1_y, sx + sw, row1_y + sh);
@@ -1435,13 +1520,15 @@ impl HudRuntime {
                 );
 
                 let toggles = [
-                    ("Sound", snap.settings.sound, HitAction::ToggleSound, 66.0 * sc),
-                    ("Alerts", snap.settings.toast, HitAction::ToggleToast, 64.0 * sc),
-                    ("Subagents", snap.settings.show_subagents, HitAction::ToggleSubagents, 88.0 * sc),
-                    ("Hidden", self.show_hidden, HitAction::ToggleShowHidden, 68.0 * sc),
+                    (tr.sound_label, snap.settings.sound, HitAction::ToggleSound),
+                    (tr.alerts_label, snap.settings.toast, HitAction::ToggleToast),
+                    (tr.subagents_label, snap.settings.show_subagents, HitAction::ToggleSubagents),
+                    (tr.hidden_label, self.show_hidden, HitAction::ToggleShowHidden),
                 ];
                 let mut cx = sx + sw + 16.0 * sc;
-                for (lbl, on, act, cw) in toggles {
+                for (lbl, on, act) in toggles {
+                    let lbl_w = measure_text(gfx, lbl, self.fonts.small, 110.0 * sc, self.fonts.fmt_left_mid).0;
+                    let cw = 22.0 * sc + lbl_w + 6.0 * sc;
                     push_hit(&mut self.hit_regions, &mut next_id, (cx, row1_y, cx + cw, row1_y + 20.0 * sc), act, true);
                     let bx = cx;
                     let by = row1_y + 3.0 * sc;
@@ -1476,31 +1563,110 @@ impl HudRuntime {
                         self.fonts.fmt_left_mid,
                         pal.text_sec,
                     );
-                    cx += cw + 8.0 * sc;
+                    cx += cw + 10.0 * sc;
                 }
 
-                // Repo chips row
-                let row2_y = cards_top + 29.0 * sc;
+                // Row 2: Custom Glass Opacity Slider + Language Toggle (EN | 简中)
+                let row2_y = cards_top + 31.0 * sc;
+                let op_lbl_w = measure_text(gfx, tr.opacity_label, self.fonts.small, 100.0 * sc, self.fonts.fmt_left_mid).0 + 4.0 * sc;
+                let ox = body_l + 10.0 * sc;
+                draw_text(
+                    gfx,
+                    tr.opacity_label,
+                    self.fonts.small,
+                    RectF { X: ox, Y: row2_y, Width: op_lbl_w, Height: 22.0 * sc },
+                    self.fonts.fmt_left_mid,
+                    pal.text_sec,
+                );
+                let minus_x = ox + op_lbl_w + 4.0 * sc;
+                let btn_sz = 20.0 * sc;
+                let minus_id = push_hit(&mut self.hit_regions, &mut next_id, (minus_x, row2_y + 1.0 * sc, minus_x + btn_sz, row2_y + 21.0 * sc), HitAction::StepOpacity(-5), true);
+                fill_round_rect(gfx, minus_x, row2_y + 1.0 * sc, btn_sz, btn_sz, 6.0 * sc, if self.hover_id == minus_id { pal.control_hover } else { pal.control });
+                stroke_round_rect(gfx, minus_x, row2_y + 1.0 * sc, btn_sz, btn_sz, 6.0 * sc, pal.control_border, 0.8 * sc);
+                draw_text(gfx, "-", self.fonts.small_bold, RectF { X: minus_x, Y: row2_y + 1.0 * sc, Width: btn_sz, Height: btn_sz }, self.fonts.fmt_center, pal.text_sec);
+
+                let track_x = minus_x + btn_sz + 8.0 * sc;
+                let track_w = 136.0 * sc;
+                let track_y = row2_y + 8.0 * sc;
+                let track_h = 6.0 * sc;
+                let ratio = ((opacity as f32 - 45.0) / 55.0).clamp(0.0, 1.0);
+                let fill_w = (track_w * ratio).max(track_h);
+                self.opacity_slider_rect = Some((track_x - 6.0 * sc, row2_y, track_x + track_w + 6.0 * sc, row2_y + 22.0 * sc));
+                self.opacity_track = Some((track_x, track_w));
+                push_hit(&mut self.hit_regions, &mut next_id, (track_x - 4.0 * sc, row2_y, track_x + track_w + 4.0 * sc, row2_y + 22.0 * sc), HitAction::OpacityTrack, true);
+                fill_round_rect(gfx, track_x, track_y, track_w, track_h, 3.0 * sc, pal.segment_bg);
+                fill_round_rect(gfx, track_x, track_y, fill_w, track_h, 3.0 * sc, pal.wait);
+                let knob_cx = track_x + track_w * ratio;
+                fill_circle(gfx, knob_cx, row2_y + 11.0 * sc, 6.2 * sc, pal.wait);
+                fill_circle(gfx, knob_cx, row2_y + 11.0 * sc, 3.2 * sc, rgb(255, 255, 255));
+
+                let plus_x = track_x + track_w + 8.0 * sc;
+                let plus_id = push_hit(&mut self.hit_regions, &mut next_id, (plus_x, row2_y + 1.0 * sc, plus_x + btn_sz, row2_y + 21.0 * sc), HitAction::StepOpacity(5), true);
+                fill_round_rect(gfx, plus_x, row2_y + 1.0 * sc, btn_sz, btn_sz, 6.0 * sc, if self.hover_id == plus_id { pal.control_hover } else { pal.control });
+                stroke_round_rect(gfx, plus_x, row2_y + 1.0 * sc, btn_sz, btn_sz, 6.0 * sc, pal.control_border, 0.8 * sc);
+                draw_text(gfx, "+", self.fonts.small_bold, RectF { X: plus_x, Y: row2_y + 1.0 * sc, Width: btn_sz, Height: btn_sz }, self.fonts.fmt_center, pal.text_sec);
+
+                let op_pct_txt = format!("{opacity}%");
+                draw_text(gfx, &op_pct_txt, self.fonts.small_bold, RectF { X: plus_x + btn_sz + 6.0 * sc, Y: row2_y, Width: 40.0 * sc, Height: 22.0 * sc }, self.fonts.fmt_left_mid, pal.text);
+
+                // Right half of Row 2: Language Switcher (EN | 简体中文)
+                let lang_seg_w = 114.0 * sc;
+                let lang_seg_x = body_r - 10.0 * sc - lang_seg_w;
+                let lang_lbl_w = measure_text(gfx, tr.language_label, self.fonts.small, 90.0 * sc, self.fonts.fmt_left_mid).0 + 6.0 * sc;
+                draw_text(
+                    gfx,
+                    tr.language_label,
+                    self.fonts.small,
+                    RectF { X: lang_seg_x - lang_lbl_w - 4.0 * sc, Y: row2_y, Width: lang_lbl_w, Height: 22.0 * sc },
+                    self.fonts.fmt_right_mid,
+                    pal.text_sec,
+                );
+                fill_round_rect(gfx, lang_seg_x, row2_y + 1.0 * sc, lang_seg_w, 20.0 * sc, 10.0 * sc, pal.segment_bg);
+                let langs = [("en", "EN", 46.0 * sc), ("zh-CN", "简体中文", 62.0 * sc)];
+                let mut ltx = lang_seg_x + 3.0 * sc;
+                for (code, lbl, lw) in langs {
+                    let active = snap.settings.language == code;
+                    let lid = push_hit(&mut self.hit_regions, &mut next_id, (ltx, row2_y + 2.0 * sc, ltx + lw, row2_y + 20.0 * sc), HitAction::SetLanguage(code), true);
+                    if active {
+                        fill_round_rect(gfx, ltx, row2_y + 3.0 * sc, lw, 16.0 * sc, 8.0 * sc, pal.wait_bg);
+                        stroke_round_rect(gfx, ltx, row2_y + 3.0 * sc, lw, 16.0 * sc, 8.0 * sc, pal.wait_border, 0.8 * sc);
+                    } else if self.hover_id == lid {
+                        fill_round_rect(gfx, ltx, row2_y + 3.0 * sc, lw, 16.0 * sc, 8.0 * sc, pal.control_hover);
+                    }
+                    draw_text(
+                        gfx,
+                        lbl,
+                        if active { self.fonts.micro_bold } else { self.fonts.micro },
+                        RectF { X: ltx, Y: row2_y + 1.0 * sc, Width: lw, Height: 20.0 * sc },
+                        self.fonts.fmt_center,
+                        if active { pal.wait_fg } else { pal.muted },
+                    );
+                    ltx += lw;
+                }
+
+                // Row 3: Repo chips
+                let row3_y = cards_top + 57.0 * sc;
                 let mut rx = body_l + 10.0 * sc;
                 if snap.watched_repos.is_empty() {
                     draw_text(
                         gfx,
-                        "No local Git repositories watched yet (+Repo to add).",
+                        tr.no_repos_hint,
                         self.fonts.micro,
-                        RectF { X: rx, Y: row2_y, Width: p_w - 20.0 * sc, Height: 18.0 * sc },
+                        RectF { X: rx, Y: row3_y, Width: p_w - 20.0 * sc, Height: 18.0 * sc },
                         self.fonts.fmt_left_mid,
                         pal.dim,
                     );
                 } else {
+                    let rep_lbl_w = measure_text(gfx, tr.repos_prefix, self.fonts.micro, 64.0 * sc, self.fonts.fmt_left_mid).0 + 4.0 * sc;
                     draw_text(
                         gfx,
-                        "Repos:",
+                        tr.repos_prefix,
                         self.fonts.micro,
-                        RectF { X: rx, Y: row2_y, Width: 38.0 * sc, Height: 18.0 * sc },
+                        RectF { X: rx, Y: row3_y, Width: rep_lbl_w, Height: 18.0 * sc },
                         self.fonts.fmt_left_mid,
                         pal.dim,
                     );
-                    rx += 42.0 * sc;
+                    rx += rep_lbl_w + 4.0 * sc;
                     for rp in &snap.watched_repos {
                         let name = Path::new(rp)
                             .file_name()
@@ -1515,17 +1681,17 @@ impl HudRuntime {
                         push_hit(
                             &mut self.hit_regions,
                             &mut next_id,
-                            (rx, row2_y, rx + cw, row2_y + 18.0 * sc),
+                            (rx, row3_y, rx + cw, row3_y + 18.0 * sc),
                             HitAction::RemoveRepo(rp.clone()),
                             true,
                         );
-                        fill_round_rect(gfx, rx, row2_y, cw, 18.0 * sc, 9.0 * sc, pal.control);
-                        stroke_round_rect(gfx, rx, row2_y, cw, 18.0 * sc, 9.0 * sc, pal.control_border, 0.8 * sc);
+                        fill_round_rect(gfx, rx, row3_y, cw, 18.0 * sc, 9.0 * sc, pal.control);
+                        stroke_round_rect(gfx, rx, row3_y, cw, 18.0 * sc, 9.0 * sc, pal.control_border, 0.8 * sc);
                         draw_text(
                             gfx,
                             &chip_txt,
                             self.fonts.micro,
-                            RectF { X: rx, Y: row2_y, Width: cw, Height: 18.0 * sc },
+                            RectF { X: rx, Y: row3_y, Width: cw, Height: 18.0 * sc },
                             self.fonts.fmt_center,
                             pal.text_sec,
                         );
@@ -1563,7 +1729,7 @@ impl HudRuntime {
                 self.scroll_y = 0.0;
                 draw_text(
                     gfx,
-                    "All clear. No matching active contexts.",
+                    tr.empty_cards,
                     self.fonts.ui,
                     RectF { X: vp_x, Y: vp_y + 40.0 * sc, Width: vp_w, Height: 40.0 * sc },
                     self.fonts.fmt_center,
@@ -1642,6 +1808,8 @@ impl HudRuntime {
                         cp.sum_h,
                         snap.server_time,
                         snap.settings.stale_minutes,
+                        opacity,
+                        &tr,
                         vp_y,
                         vp_y + vp_h,
                         &mut next_id,
@@ -1649,7 +1817,8 @@ impl HudRuntime {
                 }
 
                 if overflow > 0 {
-                    let bw = 156.0 * sc;
+                    let more_txt = tr.format_show_more(overflow);
+                    let bw = (measure_text(gfx, &more_txt, self.fonts.small_bold, 240.0 * sc, self.fonts.fmt_left_mid).0 + 26.0 * sc).max(148.0 * sc);
                     let bh = 26.0 * sc;
                     let bx = vp_x + (vp_w - bw) * 0.5;
                     let by = vp_y + left_y.max(right_y) + 2.0 * sc - self.scroll_y;
@@ -1667,7 +1836,7 @@ impl HudRuntime {
                         stroke_round_rect(gfx, bx, by, bw, bh, 13.0 * sc, pal.control_border, 1.0 * sc);
                         draw_text(
                             gfx,
-                            &format!("Show {overflow} more"),
+                            &more_txt,
                             self.fonts.small_bold,
                             RectF { X: bx, Y: by, Width: bw, Height: bh },
                             self.fonts.fmt_center,
@@ -1700,22 +1869,22 @@ impl HudRuntime {
             let banner = self.banner_msg.as_deref();
             draw_text(
                 gfx,
-                banner.unwrap_or("Dynamic Island"),
+                banner.unwrap_or(tr.footer_brand),
                 self.fonts.small,
                 RectF { X: body_l, Y: ftr_y, Width: 260.0 * sc, Height: 30.0 * sc },
                 self.fonts.fmt_left_mid,
                 if banner.is_some() { pal.wait_fg } else { pal.dim },
             );
 
-            let theme_lbl = if self.theme == "light" { "Dark" } else { "Light" };
+            let theme_lbl = if self.theme == "light" { tr.dark_lbl } else { tr.light_lbl };
             let src_lbl = if self.source_filter == "all" {
-                "Source: All".to_string()
+                format!("{} {}", tr.source_prefix, tr.source_all)
             } else {
-                format!("Source: {}", source_brand(&self.source_filter).label)
+                format!("{} {}", tr.source_prefix, source_brand(&self.source_filter).label)
             };
             let links = [
-                ("Quit", HitAction::Quit, false),
-                ("Web", HitAction::OpenWeb, false),
+                (tr.quit_lbl, HitAction::Quit, false),
+                (tr.web_lbl, HitAction::OpenWeb, false),
                 (theme_lbl, HitAction::ToggleTheme, false),
                 (&src_lbl, HitAction::CycleSource, true),
             ];
@@ -1762,11 +1931,13 @@ impl HudRuntime {
         sum_h: f32,
         server_time: f64,
         stale_min: i64,
+        opacity: u8,
+        tr: &UiStrings,
         clip_top: f32,
         clip_bot: f32,
         next_id: &mut u32,
     ) {
-        let pal = self.pal();
+        let pal = self.pal(opacity);
         let sc = self.scale;
         let card_r = 12.0 * sc;
 
@@ -1806,10 +1977,11 @@ impl HudRuntime {
 
             let content_x = x + 32.0 * sc;
             let right_lim = x + w - 12.0 * sc;
-            let age_txt = format_age(s.updated_at, server_time);
+            let age_txt = tr.format_age(s.updated_at, server_time);
 
             if s.status == Status::Waiting {
-                let ack_w = 40.0 * sc;
+                let ack_w = (measure_text(gfx, tr.ack, self.fonts.small_bold, 80.0 * sc, self.fonts.fmt_left_mid).0 + 18.0 * sc)
+                    .max(40.0 * sc);
                 let ack_h = 22.0 * sc;
                 let ack_x = right_lim - ack_w;
                 let ack_y = y + 9.0 * sc;
@@ -1834,7 +2006,7 @@ impl HudRuntime {
                 stroke_round_rect(gfx, ack_x, ack_y, ack_w, ack_h, 8.0 * sc, pal.wait_border, 1.0 * sc);
                 draw_text(
                     gfx,
-                    "Ack",
+                    tr.ack,
                     self.fonts.small_bold,
                     RectF { X: ack_x, Y: ack_y, Width: ack_w, Height: ack_h },
                     self.fonts.fmt_center,
@@ -1963,16 +2135,16 @@ impl HudRuntime {
             let note_start = content_x + 45.0 * sc;
             let note_w = (right_lim - note_start - 6.0 * sc).max(40.0 * sc);
             let mut acts: Vec<(&str, HitAction)> = Vec::new();
-            acts.push((if s.hidden { "Show" } else { "Hide" }, HitAction::ToggleHide(s.id.clone())));
+            acts.push((if s.hidden { tr.show } else { tr.hide }, HitAction::ToggleHide(s.id.clone())));
             if let Some(wp) = &s.workspace_path {
-                acts.push(("Open", HitAction::OpenFolder(wp.clone())));
+                acts.push((tr.open, HitAction::OpenFolder(wp.clone())));
             }
-            acts.push(("Copy", HitAction::CopyHandoff(s.id.clone(), s.title.clone())));
+            acts.push((tr.copy, HitAction::CopyHandoff(s.id.clone(), s.title.clone())));
             acts.push((
-                "Note",
+                tr.note,
                 HitAction::EditNote(s.id.clone(), note_start, note_ny + 3.0 * sc, note_w, 18.0 * sc, s.note.clone()),
             ));
-            acts.push((if s.pinned { "Unpin" } else { "Pin" }, HitAction::TogglePin(s.id.clone())));
+            acts.push((if s.pinned { tr.unpin } else { tr.pin }, HitAction::TogglePin(s.id.clone())));
 
             let mut measured_acts: Vec<(&str, f32, f32, f32, HitAction)> = Vec::with_capacity(acts.len());
             let mut ax = right_lim;
@@ -2022,7 +2194,7 @@ impl HudRuntime {
             }
 
             if s.overdue {
-                let ov_txt = format!("{stale_min}m+");
+                let ov_txt = tr.format_overdue(stale_min);
                 let ov_w = measure_text(gfx, &ov_txt, self.fonts.micro_bold, 70.0 * sc, self.fonts.fmt_left_mid).0 + 11.0 * sc;
                 if mx + ov_w <= badge_max_x {
                     fill_round_rect(gfx, mx, meta_y, ov_w, row_h, 8.5 * sc, pal.overdue_bg);
@@ -2032,10 +2204,11 @@ impl HudRuntime {
             }
 
             if s.pinned {
-                let pw = 40.0 * sc;
+                let pw = (measure_text(gfx, tr.pinned_tag, self.fonts.micro_bold, 80.0 * sc, self.fonts.fmt_left_mid).0 + 12.0 * sc)
+                    .max(40.0 * sc);
                 if mx + pw <= badge_max_x {
                     fill_round_rect(gfx, mx, meta_y, pw, row_h, 8.5 * sc, pal.pin_bg);
-                    draw_text(gfx, "Pinned", self.fonts.micro_bold, RectF { X: mx, Y: meta_y, Width: pw, Height: row_h }, self.fonts.fmt_center, pal.pin_fg);
+                    draw_text(gfx, tr.pinned_tag, self.fonts.micro_bold, RectF { X: mx, Y: meta_y, Width: pw, Height: row_h }, self.fonts.fmt_center, pal.pin_fg);
                     mx += pw + 5.0 * sc;
                 }
             }
@@ -2105,13 +2278,16 @@ impl HudRuntime {
             return;
         }
         let sc = self.scale;
-        let pal = self.pal();
+        let snap = self.engine.get_snapshot();
+        let opacity = self.active_opacity(&snap);
+        let pal = self.pal(opacity);
+        let tr = UiStrings::for_lang(&snap.settings.language);
         let short = truncate_chars(&dot.title, 22);
         let st_lbl = match dot.status {
-            Status::Running => "Run",
-            Status::Waiting => "Wait",
-            Status::Error => "Err",
-            Status::Idle => "Idle",
+            Status::Running => tr.tip_run,
+            Status::Waiting => tr.tip_wait,
+            Status::Error => tr.tip_err,
+            Status::Idle => tr.tip_idle,
         };
         let label = format!("{short}  ·  {st_lbl}");
         let dot_col = match dot.status {
@@ -2203,10 +2379,11 @@ impl HudRuntime {
                 let pt_dst = POINT { x: tip_x, y: tip_y };
                 let sz = SIZE { cx: phys_w, cy: phys_h };
                 let pt_src = POINT { x: 0, y: 0 };
+                let opacity = self.active_opacity(&snap);
                 let blend = BLENDFUNCTION {
                     BlendOp: AC_SRC_OVER as u8,
                     BlendFlags: 0,
-                    SourceConstantAlpha: 255,
+                    SourceConstantAlpha: Self::window_blend_alpha(opacity),
                     AlphaFormat: AC_SRC_ALPHA as u8,
                 };
                 let _ = UpdateLayeredWindow(
@@ -2238,7 +2415,7 @@ impl HudRuntime {
         self.edit_target = Some(target);
         unsafe { self.paint_and_present(false) };
 
-        let pal = self.pal();
+        let pal = self.pal(100);
         let (bg, fg) = match &self.edit_target {
             Some(EditTarget::Note(_)) => (pal.note_bg, pal.text),
             _ => (pal.input_bg, pal.text),
@@ -2316,13 +2493,14 @@ impl HudRuntime {
         };
         unsafe { self.destroy_edit_controls() };
 
+        let tr = UiStrings::for_lang(&self.engine.store.snapshot().settings.language);
         match target {
             Some(EditTarget::Note(sid)) => {
                 let clean = text.trim().to_string();
                 self.engine.store.set_note(&sid, &clean);
                 self.engine.poll_once(None, false);
                 if !clean.is_empty() {
-                    self.set_banner("Saved NEXT parking note");
+                    self.set_banner(tr.banner_saved_note);
                 }
             }
             Some(EditTarget::StaleMinutes) => {
@@ -2332,7 +2510,7 @@ impl HudRuntime {
                         ..Default::default()
                     });
                     self.engine.poll_once(None, false);
-                    self.set_banner("Updated stale reminder minutes");
+                    self.set_banner(tr.banner_saved_stale);
                 }
             }
             None => {}
@@ -2446,8 +2624,9 @@ impl HudRuntime {
             }
             HitAction::AckAll => self.ack_all(),
             HitAction::PickRepo => {
+                let tr = UiStrings::for_lang(&self.engine.store.snapshot().settings.language);
                 if let Some(folder) = rfd::FileDialog::new()
-                    .set_title("Select Git repository folder to watch")
+                    .set_title(tr.pick_repo_title)
                     .pick_folder()
                 {
                     let name = folder
@@ -2457,7 +2636,7 @@ impl HudRuntime {
                         .to_string();
                     self.engine.store.add_repo(&folder.to_string_lossy());
                     self.engine.poll_once(None, false);
-                    self.set_banner(format!("Watching: {name}"));
+                    self.set_banner(format!("{}: {name}", tr.banner_watching));
                     unsafe { self.paint_and_present(false) };
                 }
             }
@@ -2469,6 +2648,26 @@ impl HudRuntime {
                 unsafe {
                     self.start_inline_edit(EditTarget::StaleMinutes, rx, ry, rw, rh, &cur.to_string(), true);
                 }
+            }
+            HitAction::StepOpacity(delta) => {
+                let cur = self.engine.store.snapshot().settings.opacity as i16;
+                let next = (cur + delta as i16).clamp(45, 100) as u8;
+                self.preview_opacity = None;
+                self.engine.store.update_settings(&SettingsPatch {
+                    opacity: Some(next),
+                    ..Default::default()
+                });
+                self.engine.poll_once(None, false);
+                unsafe { self.paint_and_present(false) };
+            }
+            HitAction::OpacityTrack => {}
+            HitAction::SetLanguage(lang) => {
+                self.engine.store.update_settings(&SettingsPatch {
+                    language: Some(lang.to_string()),
+                    ..Default::default()
+                });
+                self.engine.poll_once(None, false);
+                unsafe { self.paint_and_present(false) };
             }
             HitAction::ToggleSound => {
                 let cur = self.engine.store.snapshot().settings.sound;
@@ -2523,9 +2722,10 @@ impl HudRuntime {
                 }
             }
             HitAction::CopyHandoff(sid, title) => {
+                let tr = UiStrings::for_lang(&self.engine.store.snapshot().settings.language);
                 if let Some(txt) = self.engine.build_handoff_text(&sid) {
                     unsafe { copy_text_to_clipboard(self.hwnd, &txt) };
-                    self.set_banner(format!("Copied handoff: {}", truncate_chars(&title, 24)));
+                    self.set_banner(format!("{}: {}", tr.banner_copied, truncate_chars(&title, 24)));
                     unsafe { self.paint_and_present(false) };
                 }
             }
@@ -2574,29 +2774,30 @@ impl HudRuntime {
                 let w = wide(label);
                 let _ = AppendMenuW(menu, MF_STRING, id as usize, w.as_ptr());
             };
+            let tr = UiStrings::for_lang(&self.engine.store.snapshot().settings.language);
             add_item(
                 CMD_TOGGLE_EXPAND,
                 if self.expanded {
-                    "Collapse to Dynamic Island"
+                    tr.menu_collapse
                 } else {
-                    "Expand Desktop Panel"
+                    tr.menu_expand
                 },
             );
-            add_item(CMD_ACK_ALL, "Acknowledge All Waiting");
+            add_item(CMD_ACK_ALL, tr.menu_ack_all);
             add_item(
                 CMD_TOGGLE_THEME,
                 if self.theme == "light" {
-                    "Switch to Dark Mode"
+                    tr.menu_to_dark
                 } else {
-                    "Switch to White Mode"
+                    tr.menu_to_light
                 },
             );
-            add_item(CMD_TOGGLE_SOUND, "Toggle Sound");
-            add_item(CMD_TOGGLE_TOPMOST, "Toggle Always on Top");
+            add_item(CMD_TOGGLE_SOUND, tr.menu_sound);
+            add_item(CMD_TOGGLE_TOPMOST, tr.menu_topmost);
             let _ = AppendMenuW(menu, MF_SEPARATOR, 0, null());
-            add_item(CMD_OPEN_WEB, "Open Web View (Browser)");
+            add_item(CMD_OPEN_WEB, tr.menu_open_web);
             let _ = AppendMenuW(menu, MF_SEPARATOR, 0, null());
-            add_item(CMD_QUIT, "Quit");
+            add_item(CMD_QUIT, tr.quit_lbl);
 
             let mut pt: POINT = std::mem::zeroed();
             let _ = GetCursorPos(&mut pt);
@@ -2677,22 +2878,8 @@ fn clamp_to_work_area(x: i32, y: i32, w: i32, h: i32) -> (i32, i32) {
     (x.clamp(wa.left, max_x), y.clamp(wa.top, max_y))
 }
 
-fn island_summary_text(snap: &SnapshotPayload) -> String {
-    let mut parts = Vec::new();
-    if snap.counts.running > 0 {
-        parts.push(format!("{} running", snap.counts.running));
-    }
-    if snap.counts.waiting > 0 {
-        parts.push(format!("{} waiting", snap.counts.waiting));
-    }
-    if snap.counts.error > 0 {
-        parts.push(format!("{} error", snap.counts.error));
-    }
-    if parts.is_empty() {
-        "All clear".into()
-    } else {
-        parts.join("  ·  ")
-    }
+fn island_summary_text(snap: &SnapshotPayload, tr: &UiStrings) -> String {
+    tr.format_island_summary(snap.counts.running, snap.counts.waiting, snap.counts.error)
 }
 
 unsafe extern "system" fn edit_subclass_proc(
@@ -2821,6 +3008,11 @@ unsafe extern "system" fn hud_wnd_proc(
                 let mx = (lparam & 0xFFFF) as i16 as f32;
                 let my = ((lparam >> 16) & 0xFFFF) as i16 as f32;
 
+                if rt.dragging_opacity {
+                    rt.set_opacity_from_x(mx);
+                    return 0;
+                }
+
                 if rt.pressing {
                     let mut pt: POINT = std::mem::zeroed();
                     let _ = GetCursorPos(&mut pt);
@@ -2901,6 +3093,14 @@ unsafe extern "system" fn hud_wnd_proc(
                 rt.cancel_inline_edit();
                 let mx = (lparam & 0xFFFF) as i16 as f32;
                 let my = ((lparam >> 16) & 0xFFFF) as i16 as f32;
+                if let Some((sx1, sy1, sx2, sy2)) = rt.opacity_slider_rect {
+                    if mx >= sx1 && mx <= sx2 && my >= sy1 && my <= sy2 {
+                        rt.dragging_opacity = true;
+                        let _ = SetCapture(hwnd);
+                        rt.set_opacity_from_x(mx);
+                        return 0;
+                    }
+                }
                 let mut pt: POINT = std::mem::zeroed();
                 let _ = GetCursorPos(&mut pt);
                 rt.pressing = true;
@@ -2915,6 +3115,19 @@ unsafe extern "system" fn hud_wnd_proc(
                 0
             }
             WM_LBUTTONUP => {
+                if rt.dragging_opacity {
+                    rt.dragging_opacity = false;
+                    let _ = ReleaseCapture();
+                    if let Some(pct) = rt.preview_opacity.take() {
+                        rt.engine.store.update_settings(&SettingsPatch {
+                            opacity: Some(pct),
+                            ..Default::default()
+                        });
+                        rt.engine.poll_once(None, false);
+                        rt.paint_and_present(false);
+                    }
+                    return 0;
+                }
                 let was_dragging = rt.dragging;
                 let was_pressing = rt.pressing;
                 rt.pressing = false;
@@ -2951,6 +3164,17 @@ unsafe extern "system" fn hud_wnd_proc(
                 0
             }
             WM_CAPTURECHANGED => {
+                if rt.dragging_opacity {
+                    rt.dragging_opacity = false;
+                    if let Some(pct) = rt.preview_opacity.take() {
+                        rt.engine.store.update_settings(&SettingsPatch {
+                            opacity: Some(pct),
+                            ..Default::default()
+                        });
+                        rt.engine.poll_once(None, false);
+                        rt.paint_and_present(false);
+                    }
+                }
                 rt.pressing = false;
                 rt.dragging = false;
                 0
@@ -3076,6 +3300,10 @@ pub fn run_hud(engine: ContextEngine, url: String) -> Result<(), String> {
             tracking_mouse: false,
             pressing: false,
             dragging: false,
+            dragging_opacity: false,
+            preview_opacity: None,
+            opacity_slider_rect: None,
+            opacity_track: None,
             press_screen_x: 0,
             press_screen_y: 0,
             drag_orig_x: 0,
@@ -3246,6 +3474,10 @@ pub fn render_demo_previews(engine: &ContextEngine, out_dir: &Path) -> Result<()
             tracking_mouse: false,
             pressing: false,
             dragging: false,
+            dragging_opacity: false,
+            preview_opacity: None,
+            opacity_slider_rect: None,
+            opacity_track: None,
             press_screen_x: 0,
             press_screen_y: 0,
             drag_orig_x: 0,
@@ -3255,6 +3487,15 @@ pub fn render_demo_previews(engine: &ContextEngine, out_dir: &Path) -> Result<()
             banner_msg: None,
             last_snapshot_ver: 0,
         };
+
+        let prev_anchor = rt.engine.get_snapshot().server_time;
+        rt.show_prefs = false;
+        rt.engine.store.update_settings(&crate::store::SettingsPatch {
+            opacity: Some(100),
+            language: Some("en".to_string()),
+            ..Default::default()
+        });
+        rt.engine.poll_once(Some(prev_anchor), false);
 
         // 1. Collapsed white Dynamic Island
         rt.expanded = false;
@@ -3278,6 +3519,21 @@ pub fn render_demo_previews(engine: &ContextEngine, out_dir: &Path) -> Result<()
         rt.paint_and_present(false);
         if let Some(s) = rt.surface.as_ref() {
             let _ = write_bmp32(&out_dir.join("panel_dark.bmp"), s.phys_w, s.phys_h, &s.copy_bgra());
+        }
+
+        // 4. Expanded Simplified Chinese Bento panel with Prefs drawer & 72% glass opacity
+        rt.expanded = true;
+        rt.theme = "light".into();
+        rt.show_prefs = true;
+        rt.engine.store.update_settings(&crate::store::SettingsPatch {
+            opacity: Some(72),
+            language: Some("zh-CN".to_string()),
+            ..Default::default()
+        });
+        rt.engine.poll_once(Some(prev_anchor), false);
+        rt.paint_and_present(false);
+        if let Some(s) = rt.surface.as_ref() {
+            let _ = write_bmp32(&out_dir.join("panel_zh_prefs_glass.bmp"), s.phys_w, s.phys_h, &s.copy_bgra());
         }
 
         rt.fonts.destroy();
@@ -3339,5 +3595,22 @@ mod tests {
         }
         assert!(source_brand("antigravity").uses_antigravity_gradient);
         assert_eq!(source_brand("claude").light_icon, rgb(217, 119, 87));
+    }
+
+    #[test]
+    fn opacity_and_zh_cn_i18n_preserve_legibility() {
+        let p60 = WinPalette::light().with_opacity(60);
+        let panel_a = (p60.panel >> 24) & 0xFF;
+        let card_a = (p60.card >> 24) & 0xFF;
+        let text_a = (p60.text >> 24) & 0xFF;
+        assert!(panel_a < 200 && panel_a >= 145);
+        assert!(card_a > panel_a);
+        assert_eq!(text_a, 255);
+
+        let zh = UiStrings::for_lang("zh-CN");
+        assert!(zh.is_zh);
+        assert_eq!(zh.ack, "确认");
+        assert_eq!(zh.format_island_summary(2, 1, 0), "2 运行中  ·  1 等待中");
+        assert_eq!(zh.format_overdue(15), "15分+");
     }
 }

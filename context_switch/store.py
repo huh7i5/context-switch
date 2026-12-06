@@ -15,7 +15,32 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "stale_minutes": 15,
     "show_subagents": False,
     "poll_seconds": 2.0,
+    "opacity": 100,
+    "language": "en",
 }
+
+
+def _normalize_language(raw: Any) -> str:
+    norm = str(raw or "").strip().lower().replace("_", "-")
+    if norm == "zh" or norm.startswith("zh-cn") or norm.startswith("zh-hans"):
+        return "zh-CN"
+    return "en"
+
+
+def _clamp_settings_inplace(s: dict[str, Any]) -> None:
+    try:
+        s["stale_minutes"] = max(1, min(240, int(s.get("stale_minutes", 15))))
+    except (TypeError, ValueError):
+        s["stale_minutes"] = 15
+    try:
+        s["poll_seconds"] = max(1.0, min(30.0, float(s.get("poll_seconds", 2.0))))
+    except (TypeError, ValueError):
+        s["poll_seconds"] = 2.0
+    try:
+        s["opacity"] = max(45, min(100, int(s.get("opacity", 100))))
+    except (TypeError, ValueError):
+        s["opacity"] = 100
+    s["language"] = _normalize_language(s.get("language", "en"))
 
 DEFAULT_HUD: dict[str, Any] = {
     "expanded": False,
@@ -67,6 +92,7 @@ class StateStore:
                 base[key] = dict(raw[key])
         if isinstance(raw.get("settings"), dict):
             base["settings"].update(raw["settings"])
+        _clamp_settings_inplace(base["settings"])
         if isinstance(raw.get("hud"), dict):
             hud_in = raw["hud"]
             if "expanded" in hud_in:
@@ -184,6 +210,13 @@ class StateStore:
                     s["poll_seconds"] = max(1.0, min(30.0, float(patch["poll_seconds"])))
                 except (TypeError, ValueError):
                     pass
+            if "opacity" in patch:
+                try:
+                    s["opacity"] = max(45, min(100, int(patch["opacity"])))
+                except (TypeError, ValueError):
+                    pass
+            if "language" in patch:
+                s["language"] = _normalize_language(patch["language"])
             self._save_locked()
             return dict(s)
 

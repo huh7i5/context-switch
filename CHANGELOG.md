@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-12-06
+
+### Added
+- Custom **Glass Opacity** slider (`45%` to `100%`, default `100%`) in `Prefs` across Desktop Dynamic Island (Win32 + GDI+ layered surfaces & `SourceConstantAlpha` floor keeping foreground text and logos razor-sharp), Unix `eframe` HUD, and Web Cockpit (`--glass-opacity` CSS backdrop glass).
+- One-click **English / Simplified Chinese (`EN | 简体中文`)** language switcher in `Prefs`, persisted in `~/.context-switch/state.json` and synchronized live over `/api/settings` & SSE across Desktop HUD and Web Cockpit while keeping brand tags (`Antigravity`, `Codex`, `Claude Code`, `Git`, `Hook`) intact.
+
 ## [0.4.1] - 2026-12-06
 
 ### Added

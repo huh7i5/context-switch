@@ -54,10 +54,107 @@
     '<path d="M4.5 4.5l7 7m0-7-7 7" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>' +
     "</svg>";
 
+  const I18N = {
+    en: {
+      pillRun: "Running",
+      pillWait: "Waiting",
+      pillIdle: "Idle",
+      tabAll: "All",
+      tabWait: "Waiting",
+      tabRun: "Running",
+      tabPin: "Pinned",
+      sourceAll: "All Sources",
+      sourceHook: "Hook",
+      ackAll: "Ack All",
+      ackAllTitle: "Acknowledge all waiting sessions",
+      addRepo: "+ Repo",
+      addRepoTitle: "Watch a local Git repository",
+      soundTitleOn: "Sound alerts: ON",
+      soundTitleOff: "Sound alerts: OFF",
+      prefsTitle: "Preferences",
+      themeToLight: "Switch to Light appearance",
+      themeToDark: "Switch to Dark appearance",
+      prefStale: "Stale alert (min)",
+      prefToast: "Desktop alerts",
+      prefSubagents: "Subagents",
+      prefHidden: "Show hidden",
+      prefOpacity: "Opacity",
+      prefLang: "Language",
+      repoPlaceholder: "Local repository folder path (e.g. D:\\my-project)",
+      repoWatch: "Watch",
+      repoCancel: "Cancel",
+      unwatchRepo: "Unwatch repository",
+      emptyCards: "All clear. No matching active contexts.",
+      dblRename: "Double-click to rename",
+      promptRename: "Rename context:",
+      ack: "Ack",
+      notePlaceholder: "Next step / parking note (Enter to save)...",
+      overdueSuffix: "m+",
+      pinnedTag: "Pinned",
+      pin: "Pin",
+      unpin: "Unpin",
+      note: "Note",
+      copy: "Copy",
+      copiedBanner: (t) => `Copied handoff summary: ${t}`,
+      open: "Open",
+      hide: "Hide",
+      show: "Show",
+      titleWait: (n) => `(${n} Waiting) ContextSwitch`,
+      titleClear: "ContextSwitch",
+    },
+    "zh-CN": {
+      pillRun: "运行",
+      pillWait: "等待",
+      pillIdle: "空闲",
+      tabAll: "全部",
+      tabWait: "等待",
+      tabRun: "运行",
+      tabPin: "置顶",
+      sourceAll: "全部来源",
+      sourceHook: "Hook",
+      ackAll: "全部确认",
+      ackAllTitle: "确认所有等待中的会话",
+      addRepo: "+ 仓库",
+      addRepoTitle: "监控本地 Git 仓库",
+      soundTitleOn: "提示音：开启",
+      soundTitleOff: "提示音：关闭",
+      prefsTitle: "偏好设置",
+      themeToLight: "切换浅色外观",
+      themeToDark: "切换深色外观",
+      prefStale: "超时提醒 (分钟)",
+      prefToast: "桌面通知",
+      prefSubagents: "显示子代理",
+      prefHidden: "显示已隐藏",
+      prefOpacity: "透明度",
+      prefLang: "语言",
+      repoPlaceholder: "本地仓库目录路径 (例如 D:\\my-project)",
+      repoWatch: "开始监控",
+      repoCancel: "取消",
+      unwatchRepo: "取消监控该仓库",
+      emptyCards: "当前无匹配的活动会话。",
+      dblRename: "双击重命名",
+      promptRename: "重命名会话：",
+      ack: "确认",
+      notePlaceholder: "下一步备注（按 Enter 保存）...",
+      overdueSuffix: "分+",
+      pinnedTag: "已置顶",
+      pin: "置顶",
+      unpin: "取消置顶",
+      note: "备注",
+      copy: "复制",
+      copiedBanner: (t) => `已复制交接摘要：${t}`,
+      open: "打开",
+      hide: "隐藏",
+      show: "显示",
+      titleWait: (n) => `(${n} 等待中) ContextSwitch`,
+      titleClear: "ContextSwitch",
+    },
+  };
+
   let snapshot = {
     sessions: [],
     counts: { running: 0, waiting: 0, idle: 0, error: 0, overdue: 0, total: 0 },
-    settings: { sound: true, toast: true, stale_minutes: 15, show_subagents: false },
+    settings: { sound: true, toast: true, stale_minutes: 15, show_subagents: false, opacity: 100, language: "en" },
     watched_repos: [],
     server_time: Date.now() / 1000,
   };
@@ -65,10 +162,99 @@
   let statusFilter = "all";
   let sourceFilter = "all";
   let showHidden = false;
+  let draggingOpacity = false;
   let openNotes = new Set();
   let audioCtx = null;
 
   const $ = (id) => document.getElementById(id);
+
+  function normalizeLanguage(raw) {
+    const v = String(raw || "").trim().toLowerCase();
+    if (v === "zh" || v === "zh-cn" || v === "zh_cn" || v === "zh-hans" || raw === "简体中文") {
+      return "zh-CN";
+    }
+    return "en";
+  }
+
+  function normalizeOpacity(raw) {
+    const n = Number(raw);
+    if (!Number.isFinite(n)) return 100;
+    return Math.min(100, Math.max(45, Math.round(n)));
+  }
+
+  function currentLanguage() {
+    return normalizeLanguage(snapshot.settings && snapshot.settings.language);
+  }
+
+  function strings() {
+    return I18N[currentLanguage()] || I18N.en;
+  }
+
+  function applyOpacityUi(opacityPct) {
+    const op = normalizeOpacity(opacityPct);
+    document.documentElement.style.setProperty("--glass-opacity", (op / 100).toFixed(2));
+    const slider = $("pref-opacity");
+    const val = $("pref-opacity-val");
+    if (slider) slider.value = String(op);
+    if (val) val.textContent = `${op}%`;
+  }
+
+  function applyLanguageTexts() {
+    const lang = currentLanguage();
+    const tr = strings();
+    document.documentElement.setAttribute("lang", lang === "zh-CN" ? "zh-CN" : "en");
+
+    const setTxt = (selector, value) => {
+      const el = document.querySelector(selector);
+      if (el) el.textContent = value;
+    };
+    setTxt('.ftab[data-filter="all"]', tr.tabAll);
+    setTxt('.ftab[data-filter="waiting"] span:first-child', tr.tabWait);
+    setTxt('.ftab[data-filter="running"]', tr.tabRun);
+    setTxt('.ftab[data-filter="pinned"]', tr.tabPin);
+    setTxt('#source-filter option[value="all"]', tr.sourceAll);
+    setTxt('#source-filter option[value="webhook"]', tr.sourceHook);
+
+    const ackAll = $("btn-ack-all");
+    if (ackAll) {
+      ackAll.textContent = tr.ackAll;
+      ackAll.title = tr.ackAllTitle;
+    }
+    const addRepo = $("btn-add-repo");
+    if (addRepo) {
+      addRepo.textContent = tr.addRepo;
+      addRepo.title = tr.addRepoTitle;
+    }
+    const prefsBtn = $("btn-settings");
+    if (prefsBtn) {
+      prefsBtn.title = tr.prefsTitle;
+      prefsBtn.setAttribute("aria-label", tr.prefsTitle);
+    }
+
+    const labelMap = {
+      "lbl-pref-stale": tr.prefStale,
+      "lbl-pref-toast": tr.prefToast,
+      "lbl-pref-subagents": tr.prefSubagents,
+      "lbl-pref-hidden": tr.prefHidden,
+      "lbl-pref-opacity": tr.prefOpacity,
+      "lbl-pref-lang": tr.prefLang,
+    };
+    Object.entries(labelMap).forEach(([id, txt]) => {
+      const el = $(id);
+      if (el) el.textContent = txt;
+    });
+
+    const repoInput = $("repo-path-input");
+    if (repoInput) repoInput.placeholder = tr.repoPlaceholder;
+    if ($("btn-repo-save")) $("btn-repo-save").textContent = tr.repoWatch;
+    if ($("btn-repo-cancel")) $("btn-repo-cancel").textContent = tr.repoCancel;
+
+    document.querySelectorAll("#lang-switch .lang-btn").forEach((btn) => {
+      const active = btn.dataset.lang === lang;
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-pressed", String(active));
+    });
+  }
 
   function currentTheme() {
     return document.documentElement.getAttribute("data-theme") === "light" ? "light" : "dark";
@@ -76,17 +262,26 @@
 
   function renderThemeButton() {
     const theme = currentTheme();
+    const tr = strings();
     const btn = $("btn-theme");
     btn.innerHTML = theme === "dark" ? ICON_SUN : ICON_MOON;
-    btn.title = theme === "dark" ? "Switch to Light appearance" : "Switch to Dark appearance";
+    btn.title = theme === "dark" ? tr.themeToLight : tr.themeToDark;
   }
 
   function formatAge(updatedAt, serverTime) {
     const diff = Math.max(0, Math.floor((serverTime || Date.now() / 1000) - updatedAt));
-    if (diff < 60) return `${diff}s`;
-    if (diff < 3600) return `${Math.floor(diff / 60)}m`;
-    if (diff < 86400) return `${Math.floor(diff / 3600)}h`;
-    return `${Math.floor(diff / 86400)}d`;
+    const zh = currentLanguage() === "zh-CN";
+    if (diff < 60) return zh ? `${diff}秒` : `${diff}s`;
+    if (diff < 3600) {
+      const m = Math.floor(diff / 60);
+      return zh ? `${m}分` : `${m}m`;
+    }
+    if (diff < 86400) {
+      const h = Math.floor(diff / 3600);
+      return zh ? `${h}时` : `${h}h`;
+    }
+    const d = Math.floor(diff / 86400);
+    return zh ? `${d}天` : `${d}d`;
   }
 
   function playSubtlePing() {
@@ -140,10 +335,14 @@
     const runN = c.running || 0;
     const waitN = c.waiting || 0;
     const idleN = c.idle || 0;
+    const tr = strings();
 
-    setPillCount("pill-running", runN, "Running");
-    setPillCount("pill-waiting", waitN, "Waiting");
-    setPillCount("pill-idle", idleN, "Idle");
+    applyLanguageTexts();
+    renderThemeButton();
+
+    setPillCount("pill-running", runN, tr.pillRun);
+    setPillCount("pill-waiting", waitN, tr.pillWait);
+    setPillCount("pill-idle", idleN, tr.pillIdle);
 
     const waitTabCount = $("wait-tab-count");
     waitTabCount.textContent = String(waitN);
@@ -156,14 +355,17 @@
     soundBtn.innerHTML = soundOn ? ICON_SOUND_ON : ICON_SOUND_OFF;
     soundBtn.classList.toggle("is-active", soundOn);
     soundBtn.setAttribute("aria-pressed", String(soundOn));
-    soundBtn.title = soundOn ? "Sound alerts: ON" : "Sound alerts: OFF";
+    soundBtn.title = soundOn ? tr.soundTitleOn : tr.soundTitleOff;
 
     $("pref-stale").value = snapshot.settings.stale_minutes || 15;
     $("pref-toast").checked = Boolean(snapshot.settings.toast);
     $("pref-subagents").checked = Boolean(snapshot.settings.show_subagents);
     $("pref-hidden").checked = showHidden;
+    if (!draggingOpacity) {
+      applyOpacityUi(snapshot.settings.opacity);
+    }
 
-    document.title = waitN > 0 ? `(${waitN} Waiting) ContextSwitch` : "ContextSwitch";
+    document.title = waitN > 0 ? tr.titleWait(waitN) : tr.titleClear;
 
     const chips = $("repo-chips");
     chips.innerHTML = "";
@@ -174,8 +376,8 @@
       lbl.textContent = rp;
       const rm = document.createElement("button");
       rm.innerHTML = ICON_CLOSE;
-      rm.title = "Unwatch repository";
-      rm.setAttribute("aria-label", `Unwatch ${rp}`);
+      rm.title = tr.unwatchRepo;
+      rm.setAttribute("aria-label", `${tr.unwatchRepo} ${rp}`);
       rm.addEventListener("click", async () => {
         const res = await postJson("/api/repos", { path: rp, action: "remove" });
         if (res.snapshot) applySnapshot(res.snapshot);
@@ -229,12 +431,13 @@
   function renderSessions() {
     const list = $("session-list");
     const items = filteredSessions();
+    const tr = strings();
     list.innerHTML = "";
 
     if (items.length === 0) {
       const empty = document.createElement("div");
       empty.className = "empty-state";
-      empty.textContent = "All clear. No matching active contexts.";
+      empty.textContent = tr.emptyCards;
       list.appendChild(empty);
       return;
     }
@@ -256,9 +459,9 @@
       const title = document.createElement("span");
       title.className = "session-title";
       title.textContent = s.title;
-      title.title = "Double-click to rename";
+      title.title = tr.dblRename;
       title.addEventListener("dblclick", async () => {
-        const next = window.prompt("Rename context:", s.title);
+        const next = window.prompt(tr.promptRename, s.title);
         if (next !== null) {
           const res = await postJson(`/api/sessions/${encodeURIComponent(s.id)}/rename`, { title: next });
           if (res.snapshot) applySnapshot(res.snapshot);
@@ -280,7 +483,7 @@
       if (s.status === "waiting") {
         const ackBtn = document.createElement("button");
         ackBtn.className = "act-btn act-ack";
-        ackBtn.textContent = "Ack";
+        ackBtn.textContent = tr.ack;
         ackBtn.addEventListener("click", async () => {
           const updated = await postJson(`/api/sessions/${encodeURIComponent(s.id)}/ack`, {
             timestamp: s.updated_at,
@@ -314,7 +517,7 @@
         const inp = document.createElement("input");
         inp.type = "text";
         inp.className = "note-input";
-        inp.placeholder = "Next step / parking note (Enter to save)...";
+        inp.placeholder = tr.notePlaceholder;
         inp.value = s.note || "";
         inp.setAttribute("data-note-id", s.id);
 
@@ -344,13 +547,13 @@
       if (s.overdue) {
         const ov = document.createElement("span");
         ov.className = "tag-badge tag-overdue";
-        ov.textContent = `${snapshot.settings.stale_minutes || 15}m+`;
+        ov.textContent = `${snapshot.settings.stale_minutes || 15}${tr.overdueSuffix}`;
         badges.appendChild(ov);
       }
       if (s.pinned) {
         const pinTag = document.createElement("span");
         pinTag.className = "tag-badge tag-pin";
-        pinTag.textContent = "Pinned";
+        pinTag.textContent = tr.pinnedTag;
         badges.appendChild(pinTag);
       }
       if (s.meta && s.meta.cost_usd !== undefined) {
@@ -365,7 +568,7 @@
 
       const pinBtn = document.createElement("button");
       pinBtn.className = "act-btn";
-      pinBtn.textContent = s.pinned ? "Unpin" : "Pin";
+      pinBtn.textContent = s.pinned ? tr.unpin : tr.pin;
       pinBtn.addEventListener("click", async () => {
         const res = await postJson(`/api/sessions/${encodeURIComponent(s.id)}/pin`, {});
         if (res.snapshot) applySnapshot(res.snapshot);
@@ -374,7 +577,7 @@
 
       const noteBtn = document.createElement("button");
       noteBtn.className = "act-btn";
-      noteBtn.textContent = "Note";
+      noteBtn.textContent = tr.note;
       noteBtn.addEventListener("click", () => {
         if (openNotes.has(s.id)) openNotes.delete(s.id);
         else openNotes.add(s.id);
@@ -386,12 +589,12 @@
 
       const copyBtn = document.createElement("button");
       copyBtn.className = "act-btn";
-      copyBtn.textContent = "Copy";
+      copyBtn.textContent = tr.copy;
       copyBtn.addEventListener("click", async () => {
         const res = await postJson(`/api/sessions/${encodeURIComponent(s.id)}/handoff`, {});
         if (res.handoff && navigator.clipboard) {
           await navigator.clipboard.writeText(res.handoff);
-          showBanner(`Copied handoff summary: ${s.title}`);
+          showBanner(tr.copiedBanner(s.title));
         }
       });
       secondary.appendChild(copyBtn);
@@ -399,7 +602,7 @@
       if (s.workspace_path) {
         const openBtn = document.createElement("button");
         openBtn.className = "act-btn";
-        openBtn.textContent = "Open";
+        openBtn.textContent = tr.open;
         openBtn.addEventListener("click", async () => {
           await postJson(`/api/sessions/${encodeURIComponent(s.id)}/open`, {});
         });
@@ -408,7 +611,7 @@
 
       const hideBtn = document.createElement("button");
       hideBtn.className = "act-btn";
-      hideBtn.textContent = s.hidden ? "Show" : "Hide";
+      hideBtn.textContent = s.hidden ? tr.show : tr.hide;
       hideBtn.addEventListener("click", async () => {
         const res = await postJson(`/api/sessions/${encodeURIComponent(s.id)}/hide`, {});
         if (res.snapshot) applySnapshot(res.snapshot);
@@ -506,6 +709,36 @@
     renderSessions();
   });
 
+  const opacityEl = $("pref-opacity");
+  if (opacityEl) {
+    opacityEl.addEventListener("pointerdown", () => {
+      draggingOpacity = true;
+    });
+    opacityEl.addEventListener("input", (e) => {
+      draggingOpacity = true;
+      applyOpacityUi(e.target.value);
+    });
+    opacityEl.addEventListener("change", async (e) => {
+      draggingOpacity = false;
+      const val = normalizeOpacity(e.target.value);
+      applyOpacityUi(val);
+      snapshot.settings = { ...snapshot.settings, opacity: val };
+      const res = await postJson("/api/settings", { opacity: val });
+      if (res.snapshot) applySnapshot(res.snapshot);
+    });
+  }
+
+  document.querySelectorAll("#lang-switch .lang-btn").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const lang = normalizeLanguage(btn.dataset.lang);
+      snapshot.settings = { ...snapshot.settings, language: lang };
+      renderHeader();
+      renderSessions();
+      const res = await postJson("/api/settings", { language: lang });
+      if (res.snapshot) applySnapshot(res.snapshot);
+    });
+  });
+
   $("btn-add-repo").addEventListener("click", () => {
     $("repo-bar").classList.toggle("hidden");
     if (!$("repo-bar").classList.contains("hidden")) $("repo-path-input").focus();
@@ -557,6 +790,8 @@
     };
   }
 
+  applyLanguageTexts();
+  applyOpacityUi(snapshot.settings.opacity);
   renderThemeButton();
   fetch("/api/sessions")
     .then((r) => r.json())

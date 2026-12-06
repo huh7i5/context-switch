@@ -1,12 +1,13 @@
 :root,
 [data-theme="dark"] {
   color-scheme: dark;
+  --glass-opacity: 1;
   --bg: #15171c;
-  --bg-glow-1: rgba(10, 132, 255, 0.085);
-  --bg-glow-2: rgba(48, 209, 88, 0.055);
-  --surface: rgba(36, 40, 50, 0.88);
+  --bg-glow-1: rgba(10, 132, 255, 0.11);
+  --bg-glow-2: rgba(48, 209, 88, 0.075);
+  --surface: rgba(36, 40, 50, calc(0.88 * var(--glass-opacity, 1)));
   --surface-solid: #242832;
-  --surface-hover: rgba(42, 47, 59, 0.96);
+  --surface-hover: rgba(42, 47, 59, calc(0.96 * var(--glass-opacity, 1)));
   --control-bg: rgba(255, 255, 255, 0.065);
   --control-hover: rgba(255, 255, 255, 0.125);
   --segment-bg: rgba(33, 36, 45, 0.92);
@@ -19,7 +20,7 @@
   --border-strong: rgba(255, 255, 255, 0.20);
   --specular: inset 0 1px 0 rgba(255, 255, 255, 0.075);
   --shadow-card: 0 12px 30px rgba(0, 0, 0, 0.32), 0 1px 4px rgba(0, 0, 0, 0.22);
-  --note-bg: rgba(27, 38, 56, 0.85);
+  --note-bg: rgba(27, 38, 56, calc(0.85 * var(--glass-opacity, 1)));
   --note-border: rgba(43, 60, 86, 0.95);
   --note-badge-bg: #2563eb;
   --src-ag-bg: rgba(25, 42, 58, 0.95);
@@ -66,11 +67,11 @@
 [data-theme="light"] {
   color-scheme: light;
   --bg: #eef1f6;
-  --bg-glow-1: rgba(0, 122, 255, 0.065);
-  --bg-glow-2: rgba(52, 199, 89, 0.045);
-  --surface: rgba(255, 255, 255, 0.96);
+  --bg-glow-1: rgba(0, 122, 255, 0.085);
+  --bg-glow-2: rgba(52, 199, 89, 0.06);
+  --surface: rgba(255, 255, 255, calc(0.96 * var(--glass-opacity, 1)));
   --surface-solid: #ffffff;
-  --surface-hover: #ffffff;
+  --surface-hover: rgba(255, 255, 255, calc(0.99 * var(--glass-opacity, 1)));
   --control-bg: rgba(0, 0, 0, 0.045);
   --control-hover: #e9edf5;
   --segment-bg: #e0e4ec;
@@ -83,7 +84,7 @@
   --border-strong: #b8c4da;
   --specular: inset 0 1px 0 rgba(255, 255, 255, 0.92);
   --shadow-card: 0 2px 8px rgba(15, 23, 42, 0.055), 0 1px 2px rgba(15, 23, 42, 0.035);
-  --note-bg: #ecf3fe;
+  --note-bg: rgba(236, 243, 254, calc(0.94 * var(--glass-opacity, 1)));
   --note-border: #cbddf8;
   --note-badge-bg: #1e40af;
   --src-ag-bg: #ebf5fe;
@@ -471,6 +472,62 @@ body {
 .pref-number input[type="number"]:focus {
   outline: none;
   border-color: var(--accent);
+}
+
+.pref-range input[type="range"] {
+  width: 96px;
+  height: 4px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.pref-range-val {
+  min-width: 38px;
+  text-align: right;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+
+.pref-lang {
+  cursor: default;
+}
+
+.lang-seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--segment-bg);
+  border: 1px solid var(--border-subtle);
+}
+
+.lang-btn {
+  appearance: none;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  padding: 3px 10px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.lang-btn:hover {
+  color: var(--text);
+}
+
+.lang-btn.active {
+  background: var(--segment-active);
+  color: var(--text);
+  font-weight: 600;
+  border-color: var(--border-subtle);
+  box-shadow: var(--segment-shadow);
 }
 
 /* Apple Toggle Switch */

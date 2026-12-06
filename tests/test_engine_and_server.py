@@ -260,6 +260,54 @@ class EngineAndServerTests(unittest.TestCase):
                 finally:
                     srv.server_close()
 
+    def test_opacity_and_language_settings_persist_and_validate(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            state_file = tmp_path / "state.json"
+            s1 = StateStore(state_file)
+            defaults = s1.snapshot()["settings"]
+            self.assertEqual(defaults["opacity"], 100)
+            self.assertEqual(defaults["language"], "en")
+
+            updated = s1.update_settings({"opacity": 20, "language": "zh-Hans"})
+            self.assertEqual(updated["opacity"], 45)
+            self.assertEqual(updated["language"], "zh-CN")
+
+            s1.update_settings({"opacity": 140, "language": "fr-FR"})
+            reloaded = StateStore(state_file).snapshot()["settings"]
+            self.assertEqual(reloaded["opacity"], 100)
+            self.assertEqual(reloaded["language"], "en")
+
+            engine, _ = self._build_empty_engine(tmp_path)
+            srv = create_server(engine, host="127.0.0.1", port=0)
+            base = f"http://127.0.0.1:{srv.server_port}"
+            t = threading.Thread(target=srv.serve_forever, daemon=True)
+            t.start()
+            try:
+                req = urllib.request.Request(
+                    f"{base}/api/settings",
+                    data=json.dumps({"opacity": 75, "language": "zh-cn"}).encode(),
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(req, timeout=3) as r:
+                    res = json.loads(r.read().decode())
+                    self.assertEqual(res["settings"]["opacity"], 75)
+                    self.assertEqual(res["settings"]["language"], "zh-CN")
+                    self.assertEqual(res["snapshot"]["settings"]["opacity"], 75)
+                    self.assertEqual(res["snapshot"]["settings"]["language"], "zh-CN")
+
+                with urllib.request.urlopen(f"{base}/", timeout=3) as r:
+                    html = r.read().decode("utf-8")
+                    self.assertIn("pref-opacity", html)
+                    self.assertIn("lang-switch", html)
+                with urllib.request.urlopen(f"{base}/style.css", timeout=3) as r:
+                    css = r.read().decode("utf-8")
+                    self.assertIn("--glass-opacity", css)
+            finally:
+                srv.shutdown()
+                srv.server_close()
+
 
 if __name__ == "__main__":
     unittest.main()

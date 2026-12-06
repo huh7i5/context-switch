@@ -100,6 +100,10 @@ pub struct AppSettings {
     pub show_subagents: bool,
     #[serde(default = "default_poll_seconds")]
     pub poll_seconds: f64,
+    #[serde(default = "default_opacity")]
+    pub opacity: u8,
+    #[serde(default = "default_language")]
+    pub language: String,
 }
 
 fn default_true() -> bool {
@@ -114,6 +118,23 @@ fn default_poll_seconds() -> f64 {
     2.0
 }
 
+fn default_opacity() -> u8 {
+    100
+}
+
+fn default_language() -> String {
+    "en".to_string()
+}
+
+pub fn normalize_language(raw: &str) -> String {
+    let lower = raw.trim().to_ascii_lowercase().replace('_', "-");
+    if lower == "zh" || lower.starts_with("zh-cn") || lower.starts_with("zh-hans") {
+        "zh-CN".to_string()
+    } else {
+        "en".to_string()
+    }
+}
+
 impl Default for AppSettings {
     fn default() -> Self {
         Self {
@@ -122,6 +143,8 @@ impl Default for AppSettings {
             stale_minutes: 15,
             show_subagents: false,
             poll_seconds: 2.0,
+            opacity: 100,
+            language: default_language(),
         }
     }
 }

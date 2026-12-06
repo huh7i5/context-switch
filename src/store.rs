@@ -1,6 +1,6 @@
 //! Thread-safe persistent JSON store (~/.context-switch/state.json).
 
-use crate::models::{effective_home_dir, AppSettings, HudState};
+use crate::models::{effective_home_dir, normalize_language, AppSettings, HudState};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
@@ -43,6 +43,8 @@ pub struct SettingsPatch {
     pub show_subagents: Option<bool>,
     pub stale_minutes: Option<i64>,
     pub poll_seconds: Option<f64>,
+    pub opacity: Option<u8>,
+    pub language: Option<String>,
 }
 
 pub fn default_state_path() -> PathBuf {
@@ -77,6 +79,8 @@ impl StateStore {
         }
         parsed.settings.stale_minutes = parsed.settings.stale_minutes.clamp(1, 240);
         parsed.settings.poll_seconds = parsed.settings.poll_seconds.clamp(1.0, 30.0);
+        parsed.settings.opacity = parsed.settings.opacity.clamp(45, 100);
+        parsed.settings.language = normalize_language(&parsed.settings.language);
         parsed
     }
 
@@ -224,6 +228,12 @@ impl StateStore {
         if let Some(v) = patch.poll_seconds {
             guard.settings.poll_seconds = v.clamp(1.0, 30.0);
         }
+        if let Some(v) = patch.opacity {
+            guard.settings.opacity = v.clamp(45, 100);
+        }
+        if let Some(ref lang) = patch.language {
+            guard.settings.language = normalize_language(lang);
+        }
         Self::save_locked(&self.path, &guard);
         guard.settings.clone()
     }
@@ -295,6 +305,11 @@ mod tests {
             y: Some(Some(32)),
         });
         s1.set_note("demo:1", "Test next note");
+        s1.update_settings(&SettingsPatch {
+            opacity: Some(20),
+            language: Some("zh-hans".into()),
+            ..Default::default()
+        });
 
         let s2 = StateStore::new(Some(file));
         let snap = s2.snapshot();
@@ -302,6 +317,8 @@ mod tests {
         assert_eq!(snap.hud.theme, "dark");
         assert_eq!(snap.hud.x, Some(240));
         assert_eq!(snap.notes.get("demo:1").map(String::as_str), Some("Test next note"));
+        assert_eq!(snap.settings.opacity, 45);
+        assert_eq!(snap.settings.language, "zh-CN");
         let _ = fs::remove_dir_all(&tmp);
     }
 }
