@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.4.4] - 2026-12-07
+
+### Fixed
+- Fixed missing Windows application icon and version metadata on `ContextSwitch.exe`, Desktop/Start Menu shortcuts, and Uninstall entry (`build.rs`): MinGW `windres` failed silently (`let _ = res.compile()`) because `winresource` passed unquoted `-ID:\Context Switch` with a space; `build.rs` now stages resources in `OUT_DIR` with strictly relative paths (`--use-temp-file`) and fails fast on any resource compiler error.
+- Updated `packaging/generate_icon.py` to emit standard 32bpp Windows DIB bitmaps (`BITMAPINFOHEADER` + BGRA + 1bpp AND mask) for `16px`–`128px` icon slots (keeping PNG for `256px`), updated status dot accents to Apple Blue + Apple Green, and added `ExtractIconExW` verification in `packaging/build_rust_windows.py`.
+
 ## [0.4.3] - 2026-12-06
 
 ### Fixed

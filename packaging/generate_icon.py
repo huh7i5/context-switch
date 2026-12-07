@@ -94,16 +94,16 @@ def _sample_pixel(nx: float, ny: float, px_size: float) -> tuple[int, int, int, 
     if front_ring > 0.0:
         _blend(col, (0.96, 0.96, 0.97, 0.96 * front_ring))
 
-    # 4. Luminous status accents centered in front pane right pocket (Apple Blue + Amber)
+    # 4. Luminous status accents centered in front pane right pocket (Apple Blue + Apple Green)
     d_blue = math.hypot(nx - 0.672, ny - 0.442) - 0.038
     blue_cov = cov(d_blue)
     if blue_cov > 0.0:
         _blend(col, (10 / 255.0, 132 / 255.0, 255 / 255.0, blue_cov))
 
-    d_amber = math.hypot(nx - 0.672, ny - 0.558) - 0.038
-    amber_cov = cov(d_amber)
-    if amber_cov > 0.0:
-        _blend(col, (255 / 255.0, 159 / 255.0, 10 / 255.0, amber_cov))
+    d_green = math.hypot(nx - 0.672, ny - 0.558) - 0.038
+    green_cov = cov(d_green)
+    if green_cov > 0.0:
+        _blend(col, (48 / 255.0, 209 / 255.0, 88 / 255.0, green_cov))
 
     return (
         max(0, min(255, int(round(col[0] * 255)))),
@@ -113,7 +113,7 @@ def _sample_pixel(nx: float, ny: float, px_size: float) -> tuple[int, int, int, 
     )
 
 
-def render_png(size: int, supersample: int = 2) -> bytes:
+def _render_rgba(size: int, supersample: int = 2) -> bytearray:
     buf = bytearray(size * size * 4)
     px_size = 1.0 / size
     ss = max(1, supersample)
@@ -135,20 +135,62 @@ def render_png(size: int, supersample: int = 2) -> bytes:
             buf[idx + 1] = int(round(g_acc * inv_n))
             buf[idx + 2] = int(round(b_acc * inv_n))
             buf[idx + 3] = int(round(a_acc * inv_n))
-    return _encode_rgba_png(size, size, buf)
+    return buf
+
+
+def render_png(size: int, supersample: int = 2) -> bytes:
+    return _encode_rgba_png(size, size, _render_rgba(size, supersample=supersample))
+
+
+def _encode_ico_dib(size: int, rgba: bytearray) -> bytes:
+    """Encode standard 32bpp bottom-up Windows ICO DIB + 1bpp AND mask for <=128px slots."""
+    and_stride = ((size + 31) // 32) * 4
+    xor_bytes = bytearray(size * size * 4)
+    and_bytes = bytearray(and_stride * size)
+    for y in range(size):
+        src_y = size - 1 - y
+        for x in range(size):
+            si = (src_y * size + x) * 4
+            di = (y * size + x) * 4
+            r, g, b, a = rgba[si], rgba[si + 1], rgba[si + 2], rgba[si + 3]
+            xor_bytes[di] = b
+            xor_bytes[di + 1] = g
+            xor_bytes[di + 2] = r
+            xor_bytes[di + 3] = a
+            if a == 0:
+                and_bytes[y * and_stride + (x >> 3)] |= 0x80 >> (x & 7)
+    header = struct.pack(
+        "<IIIHHIIIIII",
+        40,
+        size,
+        size * 2,
+        1,
+        32,
+        0,
+        len(xor_bytes),
+        0,
+        0,
+        0,
+        0,
+    )
+    return header + bytes(xor_bytes) + bytes(and_bytes)
 
 
 def build_ico(sizes: tuple[int, ...] = (16, 32, 48, 64, 128, 256)) -> bytes:
-    images = [(sz, render_png(sz, supersample=3 if sz <= 64 else 2)) for sz in sizes]
+    images: list[tuple[int, bytes]] = []
+    for sz in sizes:
+        rgba = _render_rgba(sz, supersample=3 if sz <= 64 else 2)
+        payload_bytes = _encode_rgba_png(sz, sz, rgba) if sz >= 256 else _encode_ico_dib(sz, rgba)
+        images.append((sz, payload_bytes))
     header = struct.pack("<HHH", 0, 1, len(images))
     offset = 6 + 16 * len(images)
     entries = bytearray()
     payload = bytearray()
-    for sz, png_bytes in images:
+    for sz, img_bytes in images:
         dim = 0 if sz >= 256 else sz
-        entries.extend(struct.pack("<BBBBHHII", dim, dim, 0, 0, 1, 32, len(png_bytes), offset))
-        payload.extend(png_bytes)
-        offset += len(png_bytes)
+        entries.extend(struct.pack("<BBBBHHII", dim, dim, 0, 0, 1, 32, len(img_bytes), offset))
+        payload.extend(img_bytes)
+        offset += len(img_bytes)
     return header + bytes(entries) + bytes(payload)
 
 

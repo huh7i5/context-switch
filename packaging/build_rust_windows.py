@@ -55,6 +55,15 @@ def _find_iscc() -> Path | None:
     return None
 
 
+def _assert_has_icon(exe_path: Path) -> None:
+    if os.name != "nt":
+        return
+    import ctypes
+    cnt = ctypes.windll.shell32.ExtractIconExW(str(exe_path), -1, None, None, 0)
+    if cnt < 1:
+        raise RuntimeError(f"Expected embedded icon resource in {exe_path}, found {cnt}")
+
+
 def _run(cmd: list[str], env: dict[str, str] | None = None) -> None:
     print("+", " ".join(cmd))
     subprocess.run(cmd, cwd=str(ROOT), env=env, check=True)
@@ -80,6 +89,7 @@ def main() -> int:
     bundle_dir.mkdir(parents=True, exist_ok=True)
     staged_exe = bundle_dir / "ContextSwitch.exe"
     shutil.copy2(TARGET_EXE, staged_exe)
+    _assert_has_icon(staged_exe)
     print(f"Staged single-file release executable: {staged_exe} ({staged_exe.stat().st_size} bytes)")
 
     portable_zip = DIST_DIR / f"ContextSwitch-{version}-win64-portable.zip"
@@ -93,6 +103,7 @@ def main() -> int:
     if iscc is not None:
         _run([str(iscc), f"/DMyAppVersion={version}", str(ISS_PATH)], env=env)
         setup_exe = DIST_DIR / f"ContextSwitch-Setup-{version}-win64.exe"
+        _assert_has_icon(setup_exe)
         print(f"Built Windows installer: {setup_exe} ({setup_exe.stat().st_size} bytes)")
     else:
         print("Inno Setup (ISCC.exe) not found; skipped .exe installer compilation.")

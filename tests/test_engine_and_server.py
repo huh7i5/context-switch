@@ -1,6 +1,7 @@
 import io
 import json
 import re
+import struct
 import sys
 import tempfile
 import threading
@@ -307,6 +308,25 @@ class EngineAndServerTests(unittest.TestCase):
             finally:
                 srv.shutdown()
                 srv.server_close()
+
+    def test_windows_ico_contains_standard_dib_and_png_slots(self) -> None:
+        root = Path(__file__).resolve().parent.parent
+        ico_path = root / "packaging" / "assets" / "context-switch.ico"
+        data = ico_path.read_bytes()
+        reserved, kind, count = struct.unpack_from("<HHH", data, 0)
+        self.assertEqual((reserved, kind), (0, 1))
+        self.assertGreaterEqual(count, 6)
+        for idx in range(count):
+            w_b, h_b, _, _, planes, bpp, sz, off = struct.unpack_from("<BBBBHHII", data, 6 + idx * 16)
+            dim = 256 if w_b == 0 else w_b
+            self.assertEqual(dim, 256 if h_b == 0 else h_b)
+            self.assertEqual((planes, bpp), (1, 32))
+            slot = data[off : off + sz]
+            if dim >= 256:
+                self.assertTrue(slot.startswith(b"\x89PNG\r\n\x1a\n"))
+            else:
+                bi_size, bi_w, bi_h = struct.unpack_from("<III", slot, 0)
+                self.assertEqual((bi_size, bi_w, bi_h), (40, dim, dim * 2))
 
 
 if __name__ == "__main__":
